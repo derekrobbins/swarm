@@ -70,6 +70,18 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     assert classify["inputs"] == "## request\n\nsay hello"
 
 
+
+def test_each_worker_runs_as_the_agent_its_state_names(h):
+    h.new()
+    h.script.write(LEAF)
+    h.propose("say hello")
+    h.run()
+    agents = {c["context"]["skill"]: c["options"].get("agent") for c in h.script.calls()}
+    assert agents == {
+        "classify": None, "expand": None, "grill-arch": "architect", "grill": "reviewer", "record": None,
+        "spec": "architect", "code": "coder", "review": "reviewer",
+    }
+
 @pytest.mark.parametrize("kind", ["feature", "bug", "project"])
 def test_every_kind_of_work_follows_the_same_machine_to_the_operators_merge(h, kind):
     # Constraints and preferences also check for conflicts first: see test_constraints.py.

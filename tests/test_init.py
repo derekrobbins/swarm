@@ -12,9 +12,13 @@ from pathlib import Path
 
 import pytest
 
-from driver import INCLUDED, LEAF, Driver
+from driver import DEFAULT_SET, INCLUDED, LEAF, Driver
 from swarm.cli import main
+from swarm.config import load_config
 from swarm.init import Included, editor_command
+from swarm.modules.contracts import HARNESS
+from swarm.modules.loader import load_module
+from swarm.skills import load_skills
 
 HEADER = f"# Copied by swarm init from {INCLUDED.name} {INCLUDED.version}. This copy is your configuration: edit it here."
 
@@ -216,3 +220,50 @@ def test_a_windows_editor_path_keeps_its_backslashes(monkeypatch, tmp_path):
     assert editor_command(path) == [r"C:\Tools\vim.exe", str(path)]
     monkeypatch.setenv("VISUAL", r'"C:\Program Files\Vim\gvim.exe" -f')
     assert editor_command(path) == [r"C:\Program Files\Vim\gvim.exe", "-f", str(path)]
+
+
+# The agents the included configuration ships, and the agent each worker runs as (ADR 0014).
+AGENTS = {"coder", "reviewer", "researcher", "architect", "scout"}
+AGENT_OF = {
+    ("code", "code"): "coder",
+    ("review", "review"): "reviewer",
+    ("grill", "grill"): "reviewer",
+    ("grill-arch", "grill-arch"): "architect",
+    ("spec", "spec"): "architect",
+    ("spec", "decompose"): "architect",
+    ("research-code", "research-code"): "researcher",
+    ("research-web", "research-web"): "researcher",
+}
+
+
+def test_every_agent_the_included_configuration_names_exists_and_passes_pis_check(home, editor):
+    swarm("init")
+    config_dir = home / "config"
+    config = load_config(config_dir / "config.yaml")
+    choice = config.module_choice(HARNESS)
+    assert choice is not None and choice.module == "pi"
+    # The real pi module, made from the copy's own profile, checks without starting Pi.
+    pi = load_module(DEFAULT_SET / "modules" / "pi", config.profiles["pi"][choice.profile], config_dir=config_dir)
+    named = {(state, step.skill): step.options.get("agent")
+             for state, s in config.states.items() for step in s.work() if step.skill}
+    assert {k: v for k, v in named.items() if v is not None} == AGENT_OF
+    for (state, _), agent in AGENT_OF.items():
+        assert pi.check_options({"agent": agent}) == [], state
+    shipped = {p.stem for p in (config_dir / "modules" / "pi" / "agents").glob("*.md")}
+    assert shipped == AGENTS
+    assert not (config_dir / "modules" / "pi" / "agents" / ".gitkeep").exists()
+
+    # A persona's tools only narrow its skills' tools: it names none they do not give.
+    pi_code = sys.modules[type(pi).__module__]
+    skills = load_skills([config_dir / "skills"])
+    for (_, skill), name in AGENT_OF.items():
+        agent = pi_code.read_agent(pi.agents_dir, name)
+        given = {t for abstract in skills[skill].tools for t in pi_code.TOOL_MAP.get(abstract, [])}
+        if "run_commands" in skills[skill].tools:
+            given |= {"bash", "powershell"}  # one agent file serves every platform's shell
+        assert agent.tools is None or set(agent.tools) <= given, (name, skill)
+        assert agent.agents in ([], ["scout"]), name
+    scout = pi_code.read_agent(pi.agents_dir, "scout")
+    assert scout.agents == [] and set(scout.tools) == {"read", "grep", "find", "ls"}
+    for name in ("reviewer", "architect"):
+        assert set(pi_code.read_agent(pi.agents_dir, name).tools) == {"read", "grep", "find", "ls"}, name

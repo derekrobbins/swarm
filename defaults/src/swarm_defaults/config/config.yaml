@@ -1,7 +1,9 @@
-# Swarm's included configuration. `swarm init` copies this file, with the skills and agents
-# beside it, into the central configuration directory, and the copy is the one to edit: it is
-# the whole central configuration, with nothing under it, and this file is not read again.
-# `swarm init --diff` shows what a newer version of this file changes in your copy.
+# Swarm's included configuration. `swarm init` copies this file, with the skills in skills/
+# and the harness's agents in modules/pi/agents/, into the central configuration directory,
+# and the copy is the one to edit: it is the whole central configuration, with nothing under
+# it, and the included file is not read again. `swarm init --diff` shows what a newer version
+# of the included set would change in your copy; `swarm init --force` copies its files again
+# and leaves your own files alone.
 #
 # A setting left out of it is an error, not a value Swarm supplies. A project's
 # .swarm/config.yaml overrides it key by key: mappings merge (so the state machine merges
@@ -9,10 +11,28 @@
 #
 # Nothing below is built into Swarm's code: the states, their order, the kinds, the
 # commands' entry states, and where skills and modules are found are all ordinary
-# configuration that can be changed or replaced.
+# configuration that can be changed or replaced. Each construct is explained where it is
+# first used; README.md's configuration reference lists them all.
 
+# Where `swarm new` makes each project's folder.
 projects_dir: ~/projects
 
+# The model servers workers run against, and the models they serve. Swarm only connects to
+# model servers; it never runs one. Each server runs as many workers at once as its `slots`,
+# so another server or slot is more capacity. A key is named by the environment variable it
+# comes from, never written here. Each model names the servers that serve it and the size of
+# its context window, and may give the `thinking` level it runs with unless a step says
+# otherwise. `default_model` runs every worker whose step and skill choose none. For example:
+#
+#   model_servers:
+#     desk:   {url: http://desk.local:8080/v1, slots: 2}
+#     laptop: {url: http://localhost:8080/v1, slots: 1, api_key: {env: LAPTOP_KEY}}
+#   models:
+#     large: {id: qwen4-35b-a3b, servers: [desk], context_window: 32768}
+#     small: {id: qwen4-8b, servers: [desk, laptop], context_window: 16384, thinking: low}
+#   default_model: large
+#
+# A step may list several models in order of preference (see `models` under `states:`).
 model_servers: {}
 models: {}
 default_model: null
@@ -31,15 +51,43 @@ skill_sources:
 module_sources:
   - "package:swarm_defaults/modules"
 
-profiles: {}
+# Each module's settings, as named profiles: `modules:` below picks one by name, `default`
+# unless it says `profile:`. A module's own manifest (its module.yaml) declares the settings
+# it takes; a setting of type path may start from {config_dir}. Central configuration only.
+profiles:
+  pi:
+    default:
+      # Pi's agents: the execution personas a harness worker may run as, one <name>.md file
+      # each, copied here by `swarm init`. An agent's YAML front matter gives its
+      # `description`, the Pi `tools` it keeps (it can only narrow its skill's tools, never
+      # widen them; without the key it keeps them all) and the `agents` it may dispatch as
+      # subagents, one level deep. Its body is the persona. An agent never names a model:
+      # the step chooses that. A step picks an agent with `options: {agent: name}`.
+      agents: "{config_dir}/modules/pi/agents"
+  # Other modules' profiles, for example:
+  #   searxng: {default: {url: http://localhost:8888}}
+  #   github:  {personal: {owner: me, token: {login: gh}}}
 
+# The module that provides each module type. Version Control is always required; the others
+# are required only when the state machine uses them: a Harness when a step runs a skill, Web
+# Search when a skill uses search_web, and whatever a step's action needs. Code Hosting
+# (code_hosting), Issue Tracking (issue_tracking), Project Management (project_management)
+# and a Sandbox (sandbox) are optional, for example `code_hosting: {module: github,
+# profile: personal}`.
 modules:
   version_control: {module: git}
   harness: {module: pi}
   web_search: {module: searxng}
 
+# Settings for every step that runs one skill, unless the step sets its own: the `model` it
+# runs on, its `thinking` level, and a `time_limit` in seconds that replaces the skill's.
+# For example:
+#   skills:
+#     code: {model: large, thinking: high, time_limit: 3600}
 skills: {}
 
+# The command that proves a change works, run by Swarm itself in the item's working copy.
+# Set it in each project's .swarm/config.yaml, such as `verification: uv run pytest`.
 verification: null
 
 # Workers and the verification command start with only a few variables from the operator's
@@ -73,7 +121,9 @@ facts:
   questions:
     type: questions
     description: "Decisions that must be made before work can continue. Empty if none."
-    # Each question becomes a child item that resolution (below) settles.
+    # `creates` makes each value a child item, in `state`, of `kind`. Each question becomes a
+    # child item that resolution (below) settles; `parts` records each part of the question
+    # as a fact of the child.
     creates:
       state: judge
       kind: question
@@ -93,7 +143,8 @@ facts:
   research:
     type: children
     description: "The item's research items."
-    # Research items are one level deep, so they do not count toward the depth limit.
+    # Research items are one level deep, so they do not count toward the depth limit:
+    # `depth_limited: false` (children count toward it unless they say so).
     creates: {state: queued, kind: research_question, depth_limited: false}
   drafts: {type: files, description: "Complete contents of each new or changed steering document. Empty if none are deserved."}
   spec: {type: text, description: "What must be built and how it will be checked."}
@@ -105,7 +156,9 @@ facts:
     creates:
       state: queued
       # Drafted steering documents reach the repository as a first child that blocks
-      # the others, so later work builds on the recorded decisions.
+      # the others, so later work builds on the recorded decisions. `files_first` names the
+      # files fact it takes (moving it from this item to the child), the child's title, the
+      # state it enters and the facts it is given.
       files_first:
         fact: drafts
         title: Record the drafted steering documents
@@ -178,7 +231,21 @@ commands:
 #             state that `records_origin`.
 #   requires  the checks an item must pass to enter the state.
 #
-# A state with no steps is terminal.
+# A state with no steps is terminal. A requirement is a named check, `{not: check}`, or
+# `{any: [[checks], [checks]]}`, which passes when every check of one group passes.
+#
+# A step that runs a skill may also choose how its worker runs:
+#
+#   models    the models it may run on, in order of preference: `models: [large, small]`
+#             starts the worker on the first whose servers have a free slot. One name may
+#             be written alone. Without it, the skill's `skills:` setting, then
+#             default_model, choose.
+#   thinking  the thinking level its model runs with, over the model's own.
+#   options   what the harness lets a step choose for its worker's run, as the harness's
+#             manifest declares. Pi's is `agent`, the persona the worker runs as (see
+#             `profiles:`); without one the worker has only the skill's instructions. The
+#             harness checks each named agent when a project is checked, before any worker
+#             runs.
 states:
   classify:
     skill: classify
@@ -197,7 +264,10 @@ states:
         writes: [description, research_requests]
       - action: set_facts
         with: {unresearched: null}
-        # The research round limit. researching's own visit_limit must stay above this count.
+        # The research round limit: `visits_below` passes while the item has entered
+        # researching fewer than `count` times. researching's own visit_limit must stay
+        # above this count. `&rounds_left` is a YAML anchor: it names this requirement so
+        # `*rounds_left` repeats it below, and the limit is written once.
         requires: [&rounds_left {visits_below: {state: researching, count: 5}}]
       - action: set_facts
         with: {unresearched: {fact: research_requests}}
@@ -205,7 +275,7 @@ states:
       - action: note
         with: {text: "Research round limit reached (5); the outstanding research requests are recorded as unresearched."}
         requires: [*limited, {not: *rounds_left}]
-    visit_limit: 10
+    visit_limit: 10  # replaces limits.visit_limit for this state alone
     next: [researching, done, conflicts, grill-arch]
     requires:
       - has_kind
@@ -239,6 +309,7 @@ states:
     skill: research-code
     reads: &research_reads [request, questions.answer, parent.request, parent.description]
     writes: [findings, questions]
+    options: {agent: researcher}
     next: [questions, done]
     requires: [{fact_is: [source, codebase]}, {not: {fact_true: rejected}}, *answered]
 
@@ -246,6 +317,7 @@ states:
     skill: research-web
     reads: *research_reads
     writes: [findings, questions]
+    options: {agent: researcher}
     next: [questions, done]
     requires: [{fact_is: [source, web]}, {not: {fact_true: rejected}}, *answered]
 
@@ -280,10 +352,13 @@ states:
       - any: [[{fact_not_empty: inflight_plan_conflicts}], [{fact_not_empty: inflight_code_conflicts}, {fact_true: rework_existing}]]
       - &decided {any: [[{fact_empty: main_code_conflicts}, {fact_empty: inflight_code_conflicts}], [{has_fact: rework_existing}]]}
 
+  # The architect and the reviewer are agents (see `profiles:`): read-only personas that
+  # may send a scout through the codebase.
   grill-arch:
     skill: grill-arch
     reads: [request, kind, description, research.findings, unresearched, questions.answer, parent.description]
     writes: [questions]
+    options: {agent: architect}
     next: [questions, grill]
     requires: [{has_fact: description}, *decided, *answered]
 
@@ -291,11 +366,13 @@ states:
     skill: grill
     reads: [request, kind, description, research.findings, unresearched, questions.answer, parent.description]
     writes: [questions]
+    options: {agent: reviewer}
     next: [questions, record]
     requires: [{completed: grill-arch}, *answered]
 
   # Waits while the item's questions are being settled, then goes back to where they
-  # were raised.
+  # were raised: `records_origin` keeps the state it came from as its origin, and `next:
+  # [origin]` returns it there.
   questions:
     action: wait
     records_origin: true
@@ -314,6 +391,7 @@ states:
       - skill: spec
         reads: [request, kind, description, research.findings, unresearched, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
         writes: [spec, small_enough, size_reason]
+        options: {agent: architect}
       # Reworking a constraint's conflicts on the main branch: one child per conflict,
       # after the child that records the constraint.
       # Code that does not follow a rule now in force is wrong: each piece is a bug.
@@ -324,6 +402,7 @@ states:
       - skill: decompose
         reads: [request, description, spec, size_reason, questions.answer, children.title, children.state, children.spec]
         writes: [children]
+        options: {agent: architect}
         requires: [{fact_false: small_enough}, {any: [[{not: {fact_true: rework_existing}}], [{fact_empty: main_code_conflicts}]]}]
     next: [code, children]
     # A constraint or preference is recorded in a steering document, drafted first.
@@ -347,10 +426,16 @@ states:
       - skill: code
         reads: [title, spec, questions.answer, verification, review_notes, merge_conflict, parent.spec]
         writes: [summary]
+        options: {agent: coder}
+        # To run it on a choice of models, most preferred first, with more thinking:
+        #   models: [large, small]
+        #   thinking: high
       - action: record_change
         with: {fact: change}
       - action: verify
         with: {fact: verification}
+    # The files these facts hold are written into the branch's working copy before the
+    # worker starts: here, the steering documents a record step drafted.
     write_files: [drafts]
     next: [review, code]
     requires: [{has_fact: spec}, {fact_true: small_enough}, {no_children: children}, {not: {fact_true: rejected}}]
@@ -359,6 +444,7 @@ states:
     skill: review
     reads: [title, spec, change, verification]
     writes: [review_passed, review_notes]
+    options: {agent: reviewer}
     next: [merge, code]
     requires: [{fact_true: verification.passed}]
 
@@ -438,6 +524,9 @@ states:
 
 # What differs on one platform, merged over the rest of this file there. A name matches
 # the platform it starts: linux, darwin, win32. Any configuration file may have this key.
+# Within one file a platform's block wins over the same file's top-level settings: setting
+# `modules: {sandbox: ...}` above does not change what `platforms.linux` sets here, so
+# change it here. A project's file still merges over this whole file.
 platforms:
   linux:
     modules:

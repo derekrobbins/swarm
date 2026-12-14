@@ -46,9 +46,9 @@ uv tool install ./defaults
 
 The first command to run is `swarm init`. It copies the included configuration into the
 central configuration directory and opens it in your editor (`$VISUAL`, else `$EDITOR`, else
-the platform's way of opening a file); every other command refuses to run until it exists.
-It copies `config.yaml`, the skills in `skills/` and the harness's agents in
-`modules/pi/agents/`. Modules are not copied: the configuration names them as
+the platform's way of opening a file); every other command but `swarm module-test` refuses
+to run until it exists. It copies `config.yaml`, the skills in `skills/` and the harness's
+agents in `modules/pi/agents/`. Modules are not copied: the configuration names them as
 `package:swarm_defaults/modules`, and upgrading `swarm-defaults` upgrades them in place.
 
 The copy is yours, and nothing upstream changes it. Its first line records which version of
@@ -148,15 +148,18 @@ merge it, Swarm marks the item done.
 
 ## The workflow is configuration
 
-The default state machine lives in
-[defaults/src/swarm_defaults/config/config.yaml](defaults/src/swarm_defaults/config/config.yaml),
-in the default set, not in Swarm's code, and your copy of it is what runs. Nothing in Swarm's code knows its states, skills, facts,
-commands or modules:
+`swarm init` copies the default state machine, from
+[defaults/src/swarm_defaults/config/config.yaml](defaults/src/swarm_defaults/config/config.yaml)
+in the default set, into your central configuration directory, and your copy is what runs.
+Nothing in Swarm's code knows its states, skills, facts, commands, agents or modules. The
+included file is written as a worked example of the state machine: each construct is
+explained where it is first used, and the [Configuration reference](#configuration-reference)
+lists them all.
 
 - **States** list their work: skills, each with the facts its worker `reads` and `writes`,
-  or Swarm's own generic actions (`wait`, `set_facts`, `record_change`, `verify`,
-  `merge_branch`, `publish`, `await_merge`, `send_back`, `create_children`, `note`). They also list the states they may lead to,
-  and their requirements, written from a fixed set of named checks.
+  or Swarm's own generic actions, such as `wait`, `verify` and `merge_branch`. They also
+  list the states they may lead to, and their requirements, written from a fixed set of
+  named checks.
 - **Facts** are defined once, with their type and description, in the `facts:` table; a
   worker's result schema is built from the facts its step writes.
 - **Questions are items.** Resolution (judge, blind answer, match, agree or ask you) is
@@ -177,11 +180,15 @@ commands or modules:
 
 Override one state in a project, or replace the whole machine.
 
-Skills are Markdown files holding the instructions for a job and how its worker runs
-(a harness session or one model call, model, tools, time limit, working copy). They are
-found in the directories `skill_sources` lists, and nowhere else. In the included
-configuration those are the central `skills/` directory, then a project's `.swarm/skills/`;
-a later file of the same name replaces an earlier one:
+### Skills
+
+A skill is a Markdown file holding the instructions for one kind of job and how its worker
+runs: the tools it needs (`read_files`, `edit_files`, `run_commands`, `search_web`, or a
+tool a module supplies, named without reference to any harness), its time limit and its
+working copy. A skill never chooses its model. Skills are found in the directories
+`skill_sources` lists, and nowhere else. In the included configuration those are the
+central `skills/` directory, then a project's `.swarm/skills/`; a later file of the same
+name replaces an earlier one:
 
 ```yaml
 skill_sources:
@@ -190,12 +197,64 @@ skill_sources:
 ```
 
 `{config_dir}` is the directory holding the central configuration, `{project}` the
-project's folder, and `package:<package>/<path>` a directory inside an installed package. A
-configuration file may also say what differs on one platform, under
-`platforms: {linux: {...}}`.
+project's folder, and `package:<package>/<path>` a directory inside an installed package.
+
+### The harness and its agents
+
+Every worker runs through the Harness, Pi in the included configuration (ADR 0013). A
+harness may run a worker as an agent: an execution persona the worker takes on, which may
+dispatch other agents as subagents within its own session (ADR 0014). Agents belong to the
+harness, not to the state machine, so they are written for it. Pi's agents are the
+Markdown files in `modules/pi/agents/` beside your configuration, which `swarm init` copies
+there and the pi profile's `agents` setting names. The included set has five:
+
+| Agent | Runs the skills of | Pi tools it keeps | Dispatches |
+| --- | --- | --- | --- |
+| coder | `code` | all the skill gives | scout |
+| reviewer | `review`, `grill` | read, grep, find, ls | scout |
+| architect | `grill-arch`, `spec`, `decompose` | read, grep, find, ls | scout |
+| researcher | `research-code`, `research-web` | all the skill gives | none |
+| scout | none: it is only a subagent | read, grep, find, ls | none |
+
+An agent file's YAML front matter gives a `description`, optionally the Pi `tools` it keeps
+and the `agents` it may dispatch; its body is the persona. Its tools can only narrow its
+skill's tools, never widen them. Subagents are one level deep, run one at a time inside
+the worker's slot and time limit, and only the worker reports. An agent never names a
+model. Add your own agent files beside the included ones; a project cannot add or override
+agents.
+
+### How a step runs its worker
+
+A step that runs a skill may choose how its worker runs:
+
+```yaml
+code:
+  steps:
+    - skill: code
+      reads: [title, spec]
+      writes: [summary]
+      models: [large, small]   # in order of preference
+      thinking: high
+      options: {agent: coder}
+```
+
+`models` names configured models in order of preference, and the worker starts on the
+first whose model servers have a free slot; when all are busy it waits for the first slot
+freed on any of them. Without `models`, the skill's entry under `skills:` chooses, then
+`default_model`. `thinking` sets the model's thinking level over its own. `options` are
+what the configured harness's manifest declares a step may choose: Pi's is `agent`, and
+without one the worker has only the skill's instructions. Swarm checks the options against
+the manifest, and the harness checks them (Pi: that each named agent and its subagents
+exist and are well formed) when a project is checked, before any worker runs.
+
+### The copy is the whole configuration
 
 The central configuration is the whole configuration: nothing lies under it, and a setting
-it leaves out is an error (ADR 0012). Swarm refuses to run until it exists.
+it leaves out is an error (ADR 0012). Until it exists, every command except `swarm init`
+and `swarm module-test` refuses to run. A configuration file may also say what differs on
+one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
+over the same file's top-level settings, so change a setting it sets there. A project's
+`.swarm/config.yaml` still merges over the whole central file.
 
 ## Modules
 
@@ -205,20 +264,23 @@ Sandbox (bubblewrap, Linux). Only Version Control is always required; the rest a
 when the state machine uses them: a Harness when any step runs a skill, Web Search when a
 skill uses `search_web`, and whatever a step's action needs. A project is refused at startup,
 naming what needs a missing module type.
-A module is a directory with a `module.yaml` manifest; the default ones in
-[defaults/src/swarm_defaults/modules/](defaults/src/swarm_defaults/modules/) are written the same way as
-yours. Modules are found only in the directories `module_sources` lists in the central
+
+A module is a directory with a `module.yaml` manifest, which declares the settings a profile
+may give it and the per-run `options` a step may give its workers (see
+[Module manifest keys](#module-manifest-keys)); the default ones in
+[defaults/src/swarm_defaults/modules/](defaults/src/swarm_defaults/modules/) are written the
+same way as yours. Modules are found only in the directories `module_sources` lists in the central
 configuration, so add yours after the default set:
 
 ```yaml
 module_sources: ["package:swarm_defaults/modules", ~/swarm-modules]
 ```
 
-a harness worker's process can count on reading three places, whatever the Sandbox hides: its
+A harness worker's process can count on reading three places, whatever the Sandbox hides: its
 working copy, the run's scratch directory, and the Harness module's own directory (read-only).
 A module that points its worker at a file keeps it in one of them.
 
-Check a module with:
+Check a module with `swarm module-test`, which needs no configuration:
 
 ```sh
 swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides
@@ -280,6 +342,241 @@ What each failure looks like in `swarm status`:
 | `/usr/bin/env: 'node': No such file or directory` | Pi started but cannot find Node: Node is not on the `PATH` of `swarm run`, or its directory is not exposed. |
 
 After fixing either, restart `swarm run` and clear the stall with `swarm retry <item>`.
+
+## Configuration reference
+
+Everything a configuration may say. The central file may set every key; a project's
+`.swarm/config.yaml` may set all but those marked central only. A test checks these
+tables against what Swarm accepts.
+
+### Top-level keys
+
+| Key | What it holds |
+| --- | --- |
+| `projects_dir` | Where `swarm new` makes project folders. Central only. |
+| `model_servers` | Each model server by name: `url`, `slots` (workers it runs at once) and an optional `api_key: {env: NAME}`. Central only. |
+| `models` | Each model by name: its `id` on the server, the `servers` that serve it, its `context_window` and an optional default `thinking`. Central only. |
+| `default_model` | The model a worker runs on when neither its step nor its skill's settings choose one, or null. |
+| `skill_sources` | The directories skills are found in, in order; a later file replaces an earlier one of the same name. |
+| `module_sources` | The directories modules are found in. Central only. |
+| `profiles` | Each module's named profiles of settings: `{module: {profile: {setting: value}}}`. Central only. |
+| `modules` | The module for each module type, as `{module: name, profile: name}`, or null for none. |
+| `skills` | Per-skill settings: `model`, `thinking` and a `time_limit` in seconds that replaces the skill's. |
+| `verification` | The command that proves a change works, or null. |
+| `worker_environment` | Names of further environment variables workers and verification are given. |
+| `limits` | `worker_retries`, `validation_retries`, `visit_limit`, `depth_limit`, `poll_interval` and `time_limit_grace` (seconds), and `verification_timeout` (seconds). Every one must be set. |
+| `kinds` | The values a `kind` fact may hold. |
+| `facts` | Every fact, by name (see [Fact keys](#fact-keys)). A fact set to null is removed. |
+| `commands` | The operator's commands on the machine (see [Command keys](#command-keys)). A command set to null is removed. |
+| `states` | The state machine, by state name (see [State keys](#state-keys)). A state set to null is removed. |
+| `platforms` | Settings merged over the rest of the same file on one platform, by the name it starts: `linux`, `darwin`, `win32`. |
+
+A source in `skill_sources` or `module_sources` may start from `{config_dir}` (the central
+configuration's directory) or `{project}` (a project's folder; skills only), or be
+`package:<package>/<path>`, a directory inside an installed package.
+
+### State keys
+
+| Key | What it says |
+| --- | --- |
+| `steps` | The work, in order: a list of steps (see [Step keys](#step-keys)). A state without work is terminal. |
+| `skill` | Shorthand for one step that runs this skill; the step's other keys are then written on the state. |
+| `action` | Shorthand for one step that runs this action. |
+| `with` | The shorthand action's settings. |
+| `reads` | The shorthand skill's reads. |
+| `writes` | The shorthand skill's writes. |
+| `models` | The shorthand skill's models. |
+| `thinking` | The shorthand skill's thinking level. |
+| `options` | The shorthand skill's options for the harness. |
+| `next` | The states the item may go to afterwards, in order; it enters the first whose requirements pass. `origin` names the state's recorded origin. |
+| `requires` | The requirements an item must pass to enter the state. At least one. |
+| `visit_limit` | How many times an item may enter this state, in place of `limits.visit_limit`. |
+| `records_origin` | When true, an item entering the state records the state it came from as its origin, for `next: [origin]`. |
+| `write_files` | Facts of type `files` whose files are written into a `branch` working copy before the state's worker starts. |
+
+### Step keys
+
+| Key | What it says |
+| --- | --- |
+| `skill` | The skill a worker runs. A step names a skill or an action, not both. |
+| `action` | The Swarm action to carry out (see [Actions](#actions)). |
+| `with` | The action's settings. |
+| `requires` | Requirements checked just before the step; if they fail, the step is skipped. |
+| `reads` | What the worker is shown: item properties (`request`, `title`, `kind`, `impact`, `state`), facts, `completed:<state>`, and the same of `parent.`, `ancestors.`, `in_flight.` or the children a creating fact made (`research.findings`). |
+| `writes` | The facts the worker returns; its result schema is built from them. At least one. |
+| `models` | The configured models the worker may run on, most preferred first; one name may be written alone. |
+| `thinking` | The thinking level its model runs with, over the model's own and the skill's setting. |
+| `options` | Per-run options the configured harness's manifest declares, such as Pi's `agent`. Checked against the manifest, then by the harness, before any worker runs. |
+
+`models`, `thinking`, `options`, `reads` and `writes` are for skills only; an action takes
+only `with` and `requires`.
+
+### Requirements
+
+A requirement is a check's name, `{check: argument}`, a combinator, or `<module>.<check>`
+for a check a module supplies.
+
+| Check | Passes when |
+| --- | --- |
+| `has_kind` | The item has a kind. |
+| `no_kind` | The item has no kind yet. |
+| `kind_is` | Its kind is the one given, or one of a list. |
+| `kind_not` | Its kind is not the one given, nor any of a list. |
+| `has_origin` | It has recorded an origin. |
+| `origin_is` | Its origin is the state given. |
+| `top_level` | It has no parent. |
+| `has_parent` | It has a parent. |
+| `has_fact` | The fact (or a dotted path into it, `verification.passed`) is set and not empty; false counts as set. |
+| `no_fact` | The fact has never been set, or was cleared. |
+| `fact_true` | The fact is true. |
+| `fact_false` | The fact is false. |
+| `fact_empty` | The fact is unset or empty. |
+| `fact_not_empty` | The fact is set and not empty. |
+| `fact_is` | The fact holds the value given: `{fact_is: [fact, value]}`. |
+| `facts_equal` | Two facts hold the same value: `{facts_equal: [a, b]}`. |
+| `completed` | The item has completed the state given. |
+| `visits_below` | The item has entered a state fewer than `count` times: `{visits_below: {state: s, count: n}}`. |
+| `has_children` | It has children; with an argument, ones the fact given created. |
+| `no_children` | It has no children; with an argument, none the fact given created. |
+| `children_in` | Every child (`{via: fact, states: [...]}` for only those a fact created) is in one of the states. |
+| `blockers_in` | Every blocker (`{via: fact, states: [...]}` for only those a fact made) is in one of the states. |
+| `not` | The requirement given fails: `{not: requirement}`. |
+| `any` | Every requirement of at least one group passes: `{any: [[...], [...]]}`. |
+
+### Actions
+
+| Action | `with:` | Needs | What it does |
+| --- | --- | --- | --- |
+| `wait` | nothing | none | Rests until one of the state's next states may be entered. |
+| `set_facts` | `{fact: value, ...}` | none | Sets facts: `{fact: other}` copies another fact, null clears one. |
+| `record_change` | `fact` | `version_control` | Records the item's branch against its integration branch: `{paths, diff}`. |
+| `verify` | `fact` | `version_control` | Runs the project's verification on the item's branch: `{passed, exit_code, output}`. |
+| `merge_branch` | `merged`, `conflicts` | `version_control` | Merges the item's branch into its integration branch; on a conflict records the paths instead. |
+| `publish` | `pull_request` | none | Pushes the integration branch and opens a pull request, when Code Hosting is configured. |
+| `await_merge` | `merged`, optional `pull_request` | none | Rests until the operator merges the integration branch into main, then sets `merged`. |
+| `send_back` | `items`, `state`, optional `facts` | none | Sends the unfinished work of each item an `items` fact names to `state`, blocked by this item, setting `facts`. |
+| `create_children` | `from`, `via`, optional `kind` | none | Creates a child per entry of a text list or pieces fact, through a children fact. |
+| `note` | `text` | none | Adds the text to the item's history. |
+
+An action's settings name facts in the facts table, except `set_facts`'s values, `send_back`'s
+`state` and `facts`, `create_children`'s `kind`, and `note`'s `text`.
+
+### Fact types
+
+| Type | Holds |
+| --- | --- |
+| `text` | A string. |
+| `text_list` | A list of strings. |
+| `boolean` | True or false; the operator answers yes or no. |
+| `integer` | A whole number. |
+| `data` | Any JSON object, such as an action's record. |
+| `files` | Files, each a path and its complete contents. |
+| `items` | Numbers of other items of the same project, outside this item's own tree. |
+| `option` | One entry of the list the fact named in `choices` holds. |
+| `one_of` | One of the strings in `values`. |
+| `pieces` | Each a title and a description, with the facts named in `carries`. |
+| `kind` | The item's own kind, one of `kinds`. |
+| `impact` | The item's own impact, 1 to 5. |
+| `title` | The item's own title. |
+| `findings` | Each a claim, its source and an exact quote; only those whose quote is found in the source are kept. |
+| `questions` | Questions, each with options, a recommended option and trade-offs; each becomes a child item, as `creates` says. |
+| `children` | Child items, each a title, a description and its blockers among earlier children, as `creates` says. |
+
+### Fact keys
+
+| Key | What it says |
+| --- | --- |
+| `type` | One of the fact types. |
+| `description` | What workers are told the fact holds. |
+| `choices` | `option` only: the fact holding the list to choose from. |
+| `values` | `one_of` only: the strings it may hold. |
+| `carries` | `pieces` only: the facts each piece carries to the child made from it. |
+| `creates` | `questions` and `children` only: how their values become child items. |
+| `mark` | Shown in `swarm status` while the fact is not empty. |
+
+### `creates` keys
+
+| Key | What it says |
+| --- | --- |
+| `state` | The state the child items enter. |
+| `kind` | Their kind; otherwise the parent's. |
+| `parts` | `questions` only: the fact each part of a question is recorded as (`options`, `recommended`, `tradeoffs`). |
+| `files_first` | `children` only: a first child that carries a `files` fact's files and blocks the others, as `{fact, title, state, facts}`. |
+| `depth_limited` | `children` only: whether creating them counts toward `limits.depth_limit` (default true). |
+
+### Command keys
+
+| Key | What it says |
+| --- | --- |
+| `help` | The command's help text. |
+| `create` | Creates an item from the command's text: `{state, kind}`. |
+| `set` | Sets a fact on an item waiting in one of `states`, and wakes it: `{fact, states, choices, shows}`. |
+| `move` | Moves an item to a state, setting `facts`, and with `descendants: true` its unfinished descendants too. |
+
+A command does exactly one of `create`, `set` and `move`.
+
+### Skill front matter
+
+| Key | What it says |
+| --- | --- |
+| `description` | What the skill is for. |
+| `tools` | Abstract tools (`read_files`, `edit_files`, `run_commands`, `search_web`) or tools a module supplies. |
+| `time_limit` | Seconds the worker may run. Required. |
+| `working_copy` | `none`; `base`, a copy of the item's integration branch (or of main before it exists); `item`, a copy of the item's own branch to read; or `branch`, the item's own branch to change. Required. |
+
+### Module types
+
+| Module type | Required when |
+| --- | --- |
+| `version_control` | Always. |
+| `harness` | Any step runs a skill. |
+| `web_search` | Any skill uses `search_web`. |
+| `code_hosting` | Optional: used by `publish` and `await_merge` when configured. |
+| `issue_tracking` | Optional. |
+| `project_management` | Optional. |
+| `sandbox` | Optional: confines harness workers wherever one is configured. |
+
+An action's `needs` add to these.
+
+### Module manifest keys
+
+A module is a directory with a `module.yaml`:
+
+| Key | What it says |
+| --- | --- |
+| `name` | The module's name: lower-case letters, digits, `-` and `_`. |
+| `version` | Its version. |
+| `description` | What it is. |
+| `provides` | The module types it provides, each with the contract version it speaks. |
+| `entry` | `file.py:factory`, the function that makes it from its settings. |
+| `requires` | Python packages it needs installed. |
+| `settings` | The settings a profile may give it, by name. |
+| `options` | The per-run options a step may give its worker, by name. An option cannot be a secret. |
+| `checks` | Requirement checks it supplies, named `<module>.<check>` in configuration. |
+| `tools` | Tools it supplies to workers, each with a name, description and JSON Schema parameters. |
+| `tests` | The directory of its own tests (default `tests`). |
+
+### Setting and option keys
+
+| Key | What it says |
+| --- | --- |
+| `type` | One of the setting types. |
+| `default` | Its value when a profile leaves it out. |
+| `required` | Whether a profile must give it. |
+| `description` | What it does. |
+
+### Setting and option types
+
+| Type | Holds |
+| --- | --- |
+| `string` | A string. |
+| `integer` | A whole number. |
+| `number` | A number. |
+| `boolean` | True or false. |
+| `list` | A list. |
+| `mapping` | A mapping. |
+| `path` | A file or directory path, which may start from `{config_dir}` or `~`, resolved before the module sees it. |
+| `secret` | Where a secret comes from, `{env: NAME}` or `{login: NAME}`, never the value. Settings only. |
 
 ## Develop
 

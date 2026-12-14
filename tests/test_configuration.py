@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import textwrap
 from pathlib import Path
+from typing import get_args
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from driver import INCLUDED, LEAF, Driver, included_configuration
 from swarm.config import Limits, ModelServer
@@ -471,3 +473,64 @@ def test_an_action_step_with_options_is_refused(h):
     }}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "runs no worker" in out and "options" in out
+
+
+# The README's configuration reference lists what core accepts, so it cannot drift from it.
+
+README = Path(__file__).resolve().parents[1] / "README.md"
+
+
+def _reference() -> dict[str, list[list[str]]]:
+    """Each table of the README's configuration reference, by its heading: the rows' cells."""
+    text = README.read_text(encoding="utf-8").split("\n## Configuration reference\n", 1)[1].split("\n## ", 1)[0]
+    tables: dict[str, list[list[str]]] = {}
+    heading = ""
+    for line in text.splitlines():
+        if line.startswith("### "):
+            heading = line[4:].strip()
+        elif line.startswith("| `"):
+            tables.setdefault(heading, []).append([cell.strip() for cell in line.strip().strip("|").split("|")])
+    return tables
+
+
+def _names(cell: str) -> set[str]:
+    return set(re.findall(r"`([^`]+)`", cell))
+
+
+def _keys(model: type[BaseModel]) -> set[str]:
+    return {field.alias or name for name, field in model.model_fields.items()}
+
+
+def test_every_construct_the_reference_lists_is_one_core_accepts():
+    from swarm.actions import REGISTRY
+    from swarm.config import CommandDef, Config, StateDef, Step
+    from swarm.facts import TYPES, Creates, FactDef
+    from swarm.machine import CHECK_NAMES
+    from swarm.modules.contracts import ALL_TYPES
+    from swarm.modules.manifest import Manifest, SettingSpec, SettingType
+    from swarm.skills import _Front
+
+    tables = _reference()
+    listed = {heading: [row[0].strip("`") for row in rows] for heading, rows in tables.items()}
+    expected = {
+        "Top-level keys": _keys(Config) | {"platforms"},
+        "State keys": _keys(StateDef),
+        "Step keys": _keys(Step),
+        "Requirements": set(CHECK_NAMES) | {"not", "any"},
+        "Actions": set(REGISTRY),
+        "Fact types": set(TYPES),
+        "Fact keys": _keys(FactDef),
+        "`creates` keys": _keys(Creates),
+        "Command keys": _keys(CommandDef),
+        "Skill front matter": _keys(_Front),
+        "Module types": set(ALL_TYPES),
+        "Module manifest keys": _keys(Manifest),
+        "Setting and option keys": _keys(SettingSpec),
+        "Setting and option types": set(get_args(SettingType)),
+    }
+    assert set(listed) == set(expected)
+    for heading, names in expected.items():
+        assert sorted(listed[heading]) == sorted(names), heading
+    # Each action's row names the module types it needs.
+    for name, _with, needs, *_ in tables["Actions"]:
+        assert _names(needs) == set(REGISTRY[name.strip("`")].needs), name
