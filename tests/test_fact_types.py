@@ -25,6 +25,8 @@ FACTS: dict[str, Any] = {
     "matched": {"type": "option", "choices": "options"},
     "related": {"type": "items"},
     "drafts": {"type": "files"},
+    "source": {"type": "one_of", "values": ["codebase", "web"]},
+    "requests": {"type": "pieces", "carries": ["source"]},
     "questions": {
         "type": "questions",
         "creates": {"state": "start", "kind": "question",
@@ -50,7 +52,7 @@ def bench(tmp_path) -> Bench:
 def record(bench: Bench, item: int, values: dict[str, Any], working_copy=None) -> str | None:
     """Validate and record a result as the engine would. Returns the feedback instead if the result is refused."""
     config, writes = bench.project.config, list(values)
-    result = build_schema("test", {n: config.facts[n] for n in writes}, config.kinds).model_validate(values)
+    result = build_schema("test", {n: config.facts[n] for n in writes}, config.kinds, config.facts).model_validate(values)
     recording = Recording(ItemContext(bench.db, bench.project, item), bench.items, working_copy=working_copy)
     problem = check_result(recording, writes, result)
     if problem is None:
@@ -163,6 +165,24 @@ def test_an_action_can_create_children_through_a_children_fact(bench):
         ("fix the first place", "question", "children"), ("fix the second", "question", "children")]
 
 
+def test_a_one_of_fact_accepts_only_its_values(bench):
+    item = bench.create()
+    assert record(bench, item, {"source": "web"}) is None
+    assert bench.db.facts(item)["source"] == "web"
+    with pytest.raises(ValidationError):
+        record(bench, item, {"source": "memory"})
+
+
+def test_pieces_are_recorded_as_plain_data_with_the_facts_they_carry(bench):
+    item = bench.create()
+    record(bench, item, {"requests": [{"title": "t", "description": "d", "source": "codebase"}]})
+    assert bench.db.facts(item)["requests"] == [{"title": "t", "description": "d", "source": "codebase"}]
+    with pytest.raises(ValidationError):
+        record(bench, item, {"requests": [{"title": "t", "description": "d", "source": "memory"}]})
+    with pytest.raises(ValidationError):
+        record(bench, item, {"requests": [{"title": "t", "description": "d"}]})
+
+
 def test_a_result_naming_items_may_only_name_other_items_of_the_project_outside_its_own_tree(bench):
     item = bench.create()
     child = bench.create("child", parent=bench.row(item))
@@ -224,6 +244,13 @@ def test_the_operator_answers_any_other_fact_with_their_own_text_or_the_number_o
      "files_first.fact must be a fact of type files"),
     ({"type": "children", "creates": {"state": "start", "files_first": {"fact": "drafts", "title": "t", "state": "nowhere"}}},
      "files_first enters unknown state 'nowhere'"),
+    ({"type": "one_of"}, "needs `values`"),
+    ({"type": "one_of", "values": []}, "needs `values`"),
+    ({"type": "text", "values": ["a"]}, "`values` lists what the fact may hold"),
+    ({"type": "pieces", "carries": ["nope"]}, "names fact 'nope', which is not in the facts table"),
+    ({"type": "pieces", "carries": ["questions"]}, "a piece cannot carry 'questions'"),
+    ({"type": "pieces", "carries": ["requests"]}, "a piece cannot carry 'requests'"),
+    ({"type": "text", "carries": ["notes"]}, "`carries` names the facts each piece carries"),
 ])
 def test_an_entry_in_the_facts_table_that_its_type_cannot_honour_is_refused(fact, message):
     with pytest.raises(ConfigError) as e:
