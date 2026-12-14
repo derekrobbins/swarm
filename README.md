@@ -124,6 +124,8 @@ swarm retry myapp#7 | swarm reject myapp#7 | swarm impact myapp#7 5
 swarm remove myapp                     # unregister a project; add --delete-folder to delete its folder too
 ```
 
+`swarm status` marks an item that waits on something you do outside Swarm, such as merging a branch, with `! needs you`.
+
 Each project numbers its own items from 1, and you name an item by its project and its
 item number, as `myapp#7`. Inside a project's folder the number alone will do:
 `swarm history 7`.
@@ -440,6 +442,7 @@ configuration's directory) or `{project}` (a project's folder; skills only), or 
 | `visit_limit` | How many times an item may enter this state, in place of `limits.visit_limit`. |
 | `records_origin` | When true, an item entering the state records the state it came from as its origin, for `next: [origin]`. |
 | `write_files` | Facts of type `files` whose files are written into a `branch` working copy before the state's worker starts. |
+| `attention` | `{text: ..., shows: [fact, ...]}`: for a state where an item waits on something the operator does outside Swarm. An item resting there is marked as needing the operator, with `text` and the shown facts. Only a state with work may have it. |
 
 ### Step keys
 

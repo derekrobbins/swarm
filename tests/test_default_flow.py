@@ -19,7 +19,7 @@ def test_new_project_has_a_repository_an_empty_configuration_and_agent_instructi
     assert "docs/adr/" in (folder / "AGENTS.md").read_text()
     config = (folder / ".swarm" / "config.yaml").read_text()
     assert all(line.startswith("#") or not line.strip() for line in config.splitlines())
-    assert h.status() == [{"project": "app", "folder": str(folder), "items": []}]
+    assert h.status() == [{"project": "app", "folder": str(folder), "items": [], "error": None}]
     assert "AGENTS.md" in h.git("ls-files")
 
 

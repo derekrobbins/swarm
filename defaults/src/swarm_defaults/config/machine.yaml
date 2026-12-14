@@ -136,6 +136,9 @@ commands:
 #             whose requirements pass. `origin` means the state it came from into a
 #             state that `records_origin`.
 #   requires  the checks an item must pass to enter the state.
+#   attention what the operator is to do, for an item that rests in a state where it waits on
+#             something done outside Swarm: `attention: {text: ..., shows: [fact, ...]}`.
+#             `shows` lists facts to display with it. Only a state with work may have it.
 #
 # A state with no steps is terminal. A requirement is a named check, `{not: check}`, or
 # `{any: [[checks], [checks]]}`, which passes when every check of one group passes.
@@ -355,6 +358,11 @@ states:
     requires: [{fact_true: verification.passed}]
 
   merge:
+    # The item waits here for something the operator does outside Swarm; `swarm status`
+    # and the web UI mark it as needing the operator, and show these facts.
+    attention:
+      text: merge the integration branch into main
+      shows: [pull_request]
     steps:
       - action: merge_branch
         with: {merged: merged, conflicts: merge_conflict}

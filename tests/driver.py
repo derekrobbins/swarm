@@ -64,6 +64,21 @@ def question(text: str, options: list[str], recommended: int = 0) -> dict[str, A
     return {"question": text, "options": options, "recommended": recommended, "tradeoffs": "some"}
 
 
+def poke_machine(poke: dict, commands: dict | None = None) -> dict:
+    """A project machine with a `poke` command and state; `poke` gives the state's own keys."""
+    return {
+        "facts": {"flag": {"type": "text"}, "link": {"type": "text"}},
+        "commands": {"poke": {"help": "poke", "create": {"state": "poke"}}, **(commands or {})},
+        "states": {"poke": {"next": ["poked"], "requires": [{"no_fact": "flag"}], **poke},
+                   "poked": {"requires": [{"has_fact": "flag"}]}},
+    }
+
+
+# A state that records a link, then waits for the operator outside Swarm.
+WAITS = {"steps": [{"action": "set_facts", "with": {"link": "http://x/1"}}, {"action": "wait"}],
+         "attention": {"text": "press the button", "shows": ["link"]}}
+
+
 class Driver:
     def __init__(self, tmp_path: Path, monkeypatch: Any):
         self.tmp = tmp_path
@@ -155,6 +170,9 @@ class Driver:
     def propose(self, text: str = "say hello", project: str = "app") -> int:
         out = self.cli("propose", project, text)
         return int(out.split("#")[1].split()[0])
+
+    def poke(self, text: str = "something", project: str = "app") -> int:
+        return int(self.cli("poke", project, text).split("#")[1].split()[0])
 
     def research(self, text: str, project: str = "app") -> int:
         out = self.cli("research", project, text)

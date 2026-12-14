@@ -132,6 +132,13 @@ class Step(_Strict):
         return _given_options(v)
 
 
+class Attention(_Strict):
+    """What the operator is to do outside Swarm for an item resting in the state."""
+
+    text: str = Field(min_length=1)
+    shows: list[str] = Field(default_factory=list)
+
+
 class StateDef(_Strict):
     steps: list[Step] = Field(default_factory=list)
     skill: str | None = None
@@ -147,6 +154,7 @@ class StateDef(_Strict):
     visit_limit: int | None = Field(default=None, ge=1)
     records_origin: bool = False
     write_files: list[str] = Field(default_factory=list)
+    attention: Attention | None = None
 
     @field_validator("models", mode="before")
     @classmethod
@@ -510,6 +518,12 @@ def validate_config(config: Config) -> None:
             raise ConfigError(f"{where} has work but leads nowhere")
         for fact in s.write_files:
             _check_fact(config, fact, f"{where}: write_files")
+        if s.attention is not None:
+            if not steps:
+                raise ConfigError(f"state {name!r} is terminal, so no item waits there for the operator; "
+                                  "attention belongs on a state with work")
+            for fact in s.attention.shows:
+                _check_fact(config, fact, f"{where}: attention")
         for step in steps:
             _check_step(config, where, step)
 

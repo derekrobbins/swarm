@@ -90,6 +90,8 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
         print("No projects. Create one with: swarm new <name>")
     for p in projects:
         print(f"{p['project']}  ({p['folder']})")
+        if p["error"]:
+            print(f"  configuration cannot be read: {p['error']}")
         if not p["items"]:
             print("  no items")
         for i in p["items"]:
@@ -112,6 +114,11 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
                     print(f"{indent}    {fact}: {value}")
                 how = "yes | no" if awaiting["yes_no"] else ("--option N | --text \"...\"" if awaiting["choices"] else "--text \"...\"")
                 print(f"{indent}    reply with: swarm {awaiting['command']} {item_ref(p['project'], i['number'])} {how}")
+            attention = i["attention"]
+            if attention and attention["why"] == "state":
+                print(f"{indent}  ! needs you: {attention['text']}")
+                for fact, value in attention["shows"].items():
+                    print(f"{indent}    {fact}: {value}")
 
 
 def _print_history(h: dict[str, Any]) -> None:

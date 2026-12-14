@@ -282,11 +282,13 @@ class Swarm:
         projects = [self.project_row(project)] if project else self.db.projects()
         out = []
         for p in projects:
+            error: str | None = None
             try:
-                config = load_config(self.paths.config_file, Path(p["folder"]))
-                commands, facts_table = config.commands, config.facts
-            except SwarmError:
-                commands, facts_table = {}, {}
+                config = self.project(p["id"]).config
+                commands, facts_table, states = config.commands, config.facts, config.states
+            except SwarmError as e:
+                error = str(e)
+                commands, facts_table, states = {}, {}, {}
             waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
             marked = {n: f.mark for n, f in facts_table.items() if f.mark}
 
@@ -303,18 +305,28 @@ class Swarm:
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
                     "stalled_reason": i["stalled_reason"], "awaiting": None,
                     "marks": marks(self.db.facts(i["id"])),
+                    "finished": i["state"] in states and states[i["state"]].is_terminal, "attention": None,
                 }
+                facts = self.db.facts(i["id"])
                 if i["state"] in waiting_on:
                     name, effect = waiting_on[i["state"]]
-                    facts = self.db.facts(i["id"])
                     entry["awaiting"] = {
                         "command": name,
                         "yes_no": effect.fact in facts_table and fact_type(facts_table[effect.fact]).yes_no,
                         "choices": facts.get(effect.choices) if effect.choices else None,
                         "shows": {f: facts[f] for f in effect.shows if f in facts},
                     }
+                state = states.get(i["state"])
+                if i["stalled"]:
+                    entry["attention"] = {"why": "stalled", "text": i["stalled_reason"], "shows": {}}
+                elif entry["awaiting"]:
+                    entry["attention"] = {"why": "command", "text": commands[entry["awaiting"]["command"]].help,
+                                          "shows": entry["awaiting"]["shows"]}
+                elif state is not None and state.attention is not None and i["rest_until"] > 0:
+                    entry["attention"] = {"why": "state", "text": state.attention.text,
+                                          "shows": {f: facts[f] for f in state.attention.shows if f in facts}}
                 items.append(entry)
-            out.append({"project": p["name"], "folder": p["folder"], "items": items})
+            out.append({"project": p["name"], "folder": p["folder"], "items": items, "error": error})
         return out
 
     def history(self, ref: str) -> dict[str, Any]:
