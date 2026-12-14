@@ -47,6 +47,16 @@ def test_the_model_server_and_context_window_are_declared_to_pi(tmp_path):
     assert settings["compaction"]["reserveTokens"] < 32768 and settings["defaultProjectTrust"] == "never"
 
 
+def test_a_model_server_that_needs_no_key_is_declared_with_a_stand_in_key(tmp_path):
+    # Pi refuses to run a provider it has no key for ("No API key found for swarm"), and its
+    # documentation says to give a server that needs none a dummy key, which the server ignores.
+    _, started, scratch = _run(tmp_path, "report", server={"url": "http://gpu:8080/v1", "api_key": None})
+    provider = json.loads((scratch / "pi-agent" / "models.json").read_text())["providers"]["swarm"]
+    key = provider["apiKey"]
+    assert key and not key.startswith(("$", "!")), "the key must be a literal Pi can use as it stands"
+    assert "authHeader" not in provider
+
+
 def test_abstract_tools_map_to_pi_tools_and_the_reporting_tool_is_always_offered(tmp_path):
     _, started, _ = _run(tmp_path, "report", tools=["read_files", "edit_files"],
                          bridged_tools=[{"name": "search_web", "description": "d", "parameters": {"type": "object"}}])
