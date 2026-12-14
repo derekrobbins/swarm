@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
@@ -35,6 +36,18 @@ def integration_branch(top_number: int) -> str:
 
 def leaf_branch(top_number: int, number: int) -> str:
     return f"swarm/{top_number}-{number}"
+
+
+_integration_locks: dict[tuple[str, str], threading.RLock] = {}
+_integration_locks_guard = threading.Lock()
+
+
+def integration_lock(repository: str, branch: str) -> threading.RLock:
+    """Held while Swarm creates or merges into an integration branch. Sibling items reach
+    their merge at the same time, and a branch can be checked out in only one working copy;
+    every item is worked on in the one orchestrator process, so a lock in it is enough."""
+    with _integration_locks_guard:
+        return _integration_locks.setdefault((repository, branch), threading.RLock())
 
 
 def _protected(paths: list[str]) -> list[str]:
@@ -86,10 +99,14 @@ class WorkingCopies:
         integ = self.integration
         return integ if self.vc.branch_exists(self.project.repository_path, integ) else self.project.main_branch
 
+    def integration_lock(self) -> threading.RLock:
+        return integration_lock(self.project.repository_path, self.integration)
+
     def ensure_integration_branch(self) -> str:
         integ = self.integration
-        if not self.vc.branch_exists(self.project.repository_path, integ):
-            self.vc.create_branch(self.project.repository_path, integ, self.project.main_branch)
+        with self.integration_lock():
+            if not self.vc.branch_exists(self.project.repository_path, integ):
+                self.vc.create_branch(self.project.repository_path, integ, self.project.main_branch)
         return integ
 
     def prepare(self, kind: WorkingCopyKind, write_facts: list[str]) -> Path | None:
