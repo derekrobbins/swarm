@@ -1,0 +1,82 @@
+"""Doing the work an item waits for, and moving it on.
+
+Nothing here knows the names of the default states, skills or facts. A state's work is
+its configured steps: skills, each run by a worker that writes the facts the step names
+(see workers.py and facts.py), and Swarm's own actions (see actions.py).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from swarm.actions import REGISTRY, Outcome
+from swarm.errors import ConfigError, Stall
+from swarm.facts import Recording
+from swarm.items import ItemContext, Lifecycle
+from swarm.machine import passes
+from swarm.project import ProjectContext
+from swarm.workers import Workers
+from swarm.working_copies import WorkingCopies
+
+if TYPE_CHECKING:
+    from swarm.app import Swarm
+
+
+class Transition:
+    """One pick-up of one item: run its state's steps, then route it."""
+
+    def __init__(self, swarm: Swarm, project: ProjectContext, item_id: int, token: str, lease: str | None = None):
+        self.db = swarm.db
+        self.project = project
+        self.item = ItemContext(swarm.db, project, item_id)
+        self.items = Lifecycle(swarm.db, project)
+        self.working_copies = WorkingCopies(self.item, swarm.paths.working_copies_dir)
+        self.token = token
+        row = self.item.row
+        self.state = row["state"]
+        self.wakes = row["wakes"]  # a wake after this point outlasts any rest this transition decides on
+        self.workers = Workers(swarm, self.item, self.items, self.state, lease)
+
+    def run(self) -> None:
+        try:
+            self._run()
+        except Stall as e:
+            self.items.stall(self.item.id, str(e))
+        except Exception as e:  # a bug or a module raising outside a worker: never strand the item
+            self.items.stall(self.item.id, f"{type(e).__name__}: {e}")
+        finally:
+            self.workers.release()
+            self.db.release(self.item.id, self.token)
+
+    def _run(self) -> None:
+        for step in self.project.state(self.state).work():
+            if step.requires and not passes(step.requires, self.item.view(), self.project.checks):
+                continue
+            if step.skill:
+                self.workers.run(step)
+                continue
+            assert step.action is not None
+            if REGISTRY[step.action].run(self, step.with_) is Outcome.REST:
+                self.items.rest(self.item.id, self.project.config.limits.poll_interval, since=self.wakes)
+                return
+        self.db.set_fact(self.item.id, f"completed:{self.state}", True)
+        self.items.route(self.item, self.state, f"after {self.state}")
+
+    def recording(self, run_id: int | None = None, working_copy: Path | None = None) -> Recording:
+        """Where an action records values on this item."""
+        return Recording(self.item, self.items, run_id, working_copy)
+
+
+def validate_project(project: ProjectContext) -> None:
+    """Check that a project's skills and modules fit its configuration, before running."""
+    from swarm.machine import validate_requirements
+    from swarm.skills import validate_tools
+
+    validate_tools(project.skills, set(project.modules.tools()))
+    for name, s in project.config.states.items():
+        validate_requirements(s.requires, where=f"state {name!r}", module_checks=project.checks)
+        for step in s.work():
+            validate_requirements(step.requires, where=f"state {name!r}", module_checks=project.checks)
+            if step.skill and step.skill not in project.skills:
+                raise ConfigError(f"state {name!r} uses skill {step.skill!r}, which does not exist")

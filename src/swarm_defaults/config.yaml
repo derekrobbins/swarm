@@ -1,0 +1,383 @@
+# Swarm's default configuration. The central configuration overrides it key by key,
+# and a project's .swarm/config.yaml overrides that. Mappings merge (so the state machine
+# merges per state); lists are replaced whole.
+#
+# Nothing below is built into Swarm's code: the states, their order, the kinds, the
+# commands' entry states, and where skills and modules are found are all ordinary
+# configuration that can be changed or replaced.
+
+projects_dir: ~/projects
+
+model_servers: {}
+models: {}
+default_model: null
+
+# Where skills and modules are found: a list of directories. Swarm looks nowhere else, so a
+# configuration that gives its own list keeps the default set only by naming it again.
+# {defaults} is the directory holding this file, {config_dir} the directory holding the
+# central configuration, and {project} a project's folder.
+#
+# Skills: a later directory's file replaces an earlier one's of the same name; a directory
+# that does not exist is skipped.
+skill_sources:
+  - "{defaults}/skills"
+  - "{config_dir}/skills"
+  - "{project}/.swarm/skills"
+
+# Modules: each directory is one module or holds modules. Central configuration only.
+module_sources:
+  - "{defaults}/modules"
+
+profiles: {}
+
+modules:
+  version_control: {module: git}
+  agent: {module: pi}
+  model: {module: openai}
+  web_search: {module: searxng}
+
+skills: {}
+
+verification: null
+
+# Workers and the verification command start with only a few variables from the operator's
+# environment (PATH, HOME, locale, temporary directory). Name any others they need here.
+worker_environment: []
+
+limits:
+  worker_retries: 2          # a failed worker is tried this many more times, then the item stalls
+  validation_retries: 2      # an invalid result is retried this many times with the errors
+  visit_limit: 6             # times an item may enter any one state
+  depth_limit: 3             # how deep decomposition may go
+  poll_interval: 60          # seconds between checks of items that are waiting
+  verification_timeout: 1800 # seconds the verification command may run
+  time_limit_grace: 10       # seconds past a skill's time limit before Swarm ends the worker
+
+# What a `kind` fact may hold.
+kinds: [feature, bug, research_question, constraint, preference, project, question]
+
+# Every fact, defined once: its type and the description workers are given. A step names
+# the facts its worker reads and writes; Swarm builds the result schema from these
+# definitions. Types: text, text_list, boolean, integer, data (any JSON object), files, option (one of the list
+# in `choices`), kind, impact and title (the item's own), findings (kept only if their
+# quotes check), and questions and children, which create child items as `creates` says.
+facts:
+  kind: {type: kind, description: "What the item is."}
+  impact: {type: impact, description: "How much it matters, from 1 (barely) to 5 (critical)."}
+  title: {type: title, description: "A short title, under 60 characters, in plain words."}
+  findings: {type: findings, description: "What you established, each with its source and an exact quote."}
+  questions:
+    type: questions
+    description: "Decisions that must be made before work can continue. Empty if none."
+    # Each question becomes a child item that resolution (below) settles.
+    creates:
+      state: judge
+      kind: question
+      parts: {options: options, recommended: recommended, tradeoffs: tradeoffs}
+  description: {type: text, description: "The full intended behaviour, in plain language."}
+  unknowns: {type: text_list, description: "Facts you would need researched before this can be described properly. Empty if none."}
+  drafts: {type: files, description: "Complete contents of each new or changed steering document. Empty if none are deserved."}
+  spec: {type: text, description: "What must be built and how it will be checked."}
+  small_enough: {type: boolean, description: "True if one focused change by one worker can implement it."}
+  size_reason: {type: text, description: "One or two sentences on the size judgment."}
+  children:
+    type: children
+    description: "The pieces, in an order that respects their blockers."
+    creates:
+      state: queued
+      # Drafted steering documents reach the repository as a first child that blocks
+      # the others, so later work builds on the recorded decisions.
+      files_first:
+        fact: drafts
+        title: Record the drafted steering documents
+        state: code
+        facts:
+          spec: Add the drafted steering documents, which are already written into the working copy. Make no other change.
+          small_enough: true
+  summary: {type: text, description: "What you changed, in a few sentences."}
+  change: {type: data, description: "The change on the item's branch: its paths and diff."}
+  verification: {type: data, description: "The outcome of the project's verification command."}
+  review_passed: {type: boolean, description: "True if the change can be merged as it is."}
+  review_notes: {type: text, description: "What must change, or why it passes."}
+  merged: {type: boolean, description: "The item's branch is merged into its integration branch."}
+  merge_conflict: {type: text_list, description: "The paths that conflicted when merging the item's branch."}
+  pull_request: {type: data, description: "The pull request for the item's integration branch."}
+  merged_to_main: {type: boolean, description: "The operator has merged the integration branch into main."}
+  rejected: {type: boolean, description: "The operator rejected the item."}
+  # A constraint's or preference's conflicts with existing code and in-flight work.
+  main_code_conflicts: {type: text_list, description: "Each place in the main branch's code that does not follow it, as one piece of rework. Empty if none."}
+  inflight_code_conflicts: {type: items, description: "In-flight items whose already-written code does not follow it. Empty if none."}
+  inflight_plan_conflicts: {type: items, description: "In-flight items whose work still to be written would not follow it. Empty if none."}
+  rework_tradeoffs: {type: text, description: "The trade-offs between reworking the conflicting code and applying it only to work from now on."}
+  rework_recommended: {type: boolean, description: "True if you recommend reworking the conflicting code."}
+  rework_existing: {type: boolean, description: "The operator chose to rework existing code to follow it."}
+  # A question item's facts.
+  options: {type: text_list, description: "The possible answers."}
+  recommended: {type: text, description: "The recommended answer."}
+  tradeoffs: {type: text, description: "The trade-offs between the options."}
+  consequential: {type: boolean, description: "True if only the operator may settle this question."}
+  consequential_reason: {type: text, description: "One sentence on why."}
+  blind_answer: {type: text, description: "Your answer, in a few sentences."}
+  matched: {type: option, choices: options, description: "The option the answer amounts to."}
+  answer: {type: text, description: "The settled answer."}
+
+# Commands the operator runs on the state machine: `create` an item in a state, `set` a
+# fact on an item waiting in one of `states` (and wake it), or `move` an item to a state.
+commands:
+  propose:
+    help: propose an item in plain language
+    create: {state: classify}
+  research:
+    help: ask a standalone research question
+    create: {state: research, kind: research_question}
+  answer:
+    help: answer a question that is waiting for you
+    set:
+      fact: answer
+      states: [ask-operator]
+      choices: options
+      shows: [recommended, tradeoffs, consequential_reason, blind_answer, matched]
+  rework:
+    help: decide whether a constraint's conflicting code is reworked (yes) or left (no)
+    set:
+      fact: rework_existing
+      states: [ask-rework]
+      shows: [main_code_conflicts, inflight_code_conflicts, rework_tradeoffs, rework_recommended]
+  reject:
+    help: reject an item and its unfinished children
+    move: {state: rejected, facts: {rejected: true}, descendants: true}
+
+# The default state machine. A state is a queue named for the work an item waits for.
+#
+#   steps     the work, run in order when the item is picked up. A step runs a skill
+#             (`skill: name`, with the facts it `reads` and `writes`) or one of Swarm's
+#             own actions (`action: name`, configured with `with:`), and may have
+#             `requires:` checked just before it (skipped if they fail). A state's `skill:` or
+#             `action:` is shorthand for one step.
+#   next      the states the item may go to afterwards, in order; it moves to the first
+#             whose requirements pass. `origin` means the state it came from into a
+#             state that `records_origin`.
+#   requires  the checks an item must pass to enter the state.
+#
+# A state with no steps is terminal.
+states:
+  classify:
+    skill: classify
+    reads: [request]
+    writes: [kind, impact, title]
+    next: [research]
+    requires: [no_kind]
+
+  research:
+    skill: research
+    reads: [request, kind, unknowns, questions.answer, findings, parent.description]
+    writes: [findings, questions]
+    next: [questions, done, expand]
+    requires: [has_kind, {kind_not: question}, {not: {fact_true: rejected}}, &answered {children_in: {via: questions, states: [answered]}}]
+
+  expand:
+    skill: expand
+    reads: [request, kind, findings, questions.answer, parent.description, ancestors.spec]
+    writes: [description, unknowns]
+    next: [conflicts, grill-arch, research]
+    requires:
+      - {kind_not: [research_question, question]}
+      - {not: {fact_true: rejected}}
+      # A sibling it builds on must be done; a constraint it was sent back for must be
+      # finished either way, since a rejected constraint no longer applies.
+      - {blockers_in: {via: children, states: [done]}}
+      - {blockers_in: {via: inflight_plan_conflicts, states: [done, rejected]}}
+      - {blockers_in: {via: inflight_code_conflicts, states: [done, rejected]}}
+      - *answered
+
+  # A constraint or preference is checked against the main branch's code and against
+  # in-flight work before anything else is decided about it.
+  conflicts:
+    skill: find-conflicts
+    reads: [request, kind, description, findings, in_flight.title, in_flight.state, in_flight.description, in_flight.spec, in_flight.change]
+    writes: [main_code_conflicts, inflight_code_conflicts, inflight_plan_conflicts, rework_tradeoffs, rework_recommended]
+    next: [ask-rework, send-back, grill-arch]
+    requires: [{kind_is: [constraint, preference]}, top_level, {has_fact: description}, {fact_empty: unknowns}, {not: {completed: conflicts}}]
+
+  # Written code conflicts: the operator decides whether it is reworked (`swarm rework`).
+  ask-rework:
+    action: wait
+    next: [send-back, grill-arch]
+    requires:
+      - any: [[{fact_not_empty: main_code_conflicts}], [{fact_not_empty: inflight_code_conflicts}]]
+      - {no_fact: rework_existing}
+
+  # In-flight work that would not follow it waits for it, then is refined again. Work
+  # still to be written always does; written code only if the operator chose rework.
+  send-back:
+    steps:
+      - action: send_back
+        with: {items: inflight_plan_conflicts, state: queued, facts: &afresh {merged: null, merge_conflict: null, verification: null, review_passed: null, review_notes: null}}
+      - action: send_back
+        with: {items: inflight_code_conflicts, state: queued, facts: *afresh}
+        requires: [{fact_true: rework_existing}]
+    next: [grill-arch]
+    requires:
+      - any: [[{fact_not_empty: inflight_plan_conflicts}], [{fact_not_empty: inflight_code_conflicts}, {fact_true: rework_existing}]]
+      - &decided {any: [[{fact_empty: main_code_conflicts}, {fact_empty: inflight_code_conflicts}], [{has_fact: rework_existing}]]}
+
+  grill-arch:
+    skill: grill-arch
+    reads: [request, kind, description, findings, questions.answer, parent.description]
+    writes: [questions]
+    next: [questions, grill]
+    requires: [{has_fact: description}, {fact_empty: unknowns}, *decided, *answered]
+
+  grill:
+    skill: grill
+    reads: [request, kind, description, findings, questions.answer, parent.description]
+    writes: [questions]
+    next: [questions, record]
+    requires: [{completed: grill-arch}, *answered]
+
+  # Waits while the item's questions are being settled, then goes back to where they
+  # were raised.
+  questions:
+    action: wait
+    records_origin: true
+    next: [origin]
+    requires: [{not: *answered}]
+
+  record:
+    skill: record
+    reads: [request, description, questions.answer]
+    writes: [drafts]
+    next: [spec, record]
+    requires: [{completed: grill}, *answered]
+
+  spec:
+    steps:
+      - skill: spec
+        reads: [request, kind, description, findings, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
+        writes: [spec, small_enough, size_reason]
+      # Reworking a constraint's conflicts on the main branch: one child per conflict,
+      # after the child that records the constraint.
+      # Code that does not follow a rule now in force is wrong: each piece is a bug.
+      - action: create_children
+        with: {from: main_code_conflicts, via: children, kind: bug}
+        requires: [{fact_true: rework_existing}, {fact_not_empty: main_code_conflicts}, {no_children: children}]
+      # An item that already has children (it was sent back) adds only what is missing.
+      - skill: decompose
+        reads: [request, description, spec, size_reason, questions.answer, children.title, children.state, children.spec]
+        writes: [children]
+        requires: [{fact_false: small_enough}, {any: [[{not: {fact_true: rework_existing}}], [{fact_empty: main_code_conflicts}]]}]
+    next: [code, children]
+    # A constraint or preference is recorded in a steering document, drafted first.
+    requires: [{completed: record}, *answered, {any: [[{kind_not: [constraint, preference]}], [has_parent], [{fact_not_empty: drafts}]]}]
+
+  # Waits until its blockers are finished, then is refined from expansion: a child after
+  # decomposition, or in-flight work sent back for a constraint.
+  queued:
+    action: wait
+    next: [expand]
+    requires: [{not: {fact_true: rejected}}]
+
+  children:
+    action: wait
+    next: [merge, done]
+    requires: [{has_children: children}]
+
+  code:
+    steps:
+      - skill: code
+        reads: [title, spec, questions.answer, verification, review_notes, merge_conflict, parent.spec]
+        writes: [summary]
+      - action: record_change
+        with: {fact: change}
+      - action: verify
+        with: {fact: verification}
+    write_files: [drafts]
+    next: [review, code]
+    requires: [{has_fact: spec}, {fact_true: small_enough}, {no_children: children}, {not: {fact_true: rejected}}]
+
+  review:
+    skill: review
+    reads: [title, spec, change, verification]
+    writes: [review_passed, review_notes]
+    next: [merge, code]
+    requires: [{fact_true: verification.passed}]
+
+  merge:
+    steps:
+      - action: merge_branch
+        with: {merged: merged, conflicts: merge_conflict}
+        requires: [{no_children: children}, {not: {fact_true: merged}}]
+      # After a conflict, implementation starts again from a fresh branch.
+      - action: set_facts
+        with: {verification: null}
+        requires: [{fact_not_empty: merge_conflict}]
+      # A top-level item waits here for the operator to merge it into main.
+      - action: publish
+        with: {pull_request: pull_request}
+        requires: [top_level, {fact_empty: merge_conflict}]
+      - action: await_merge
+        with: {pull_request: pull_request, merged: merged_to_main}
+        requires: [top_level, {fact_empty: merge_conflict}]
+    next: [done, code]
+    requires:
+      - any:
+          - [{fact_true: review_passed}, {fact_true: verification.passed}]
+          - [{has_children: children}, {children_in: {via: children, states: [done]}}, top_level]
+
+  done:
+    requires:
+      - any:
+          - [{kind_is: research_question}, {completed: research}, *answered]
+          - [{fact_true: merged}, has_parent]
+          - [{fact_true: merged_to_main}]
+          - [{has_children: children}, {children_in: {via: children, states: [done]}}, has_parent]
+
+  rejected:
+    requires: [{fact_true: rejected}]
+
+  # Resolution: each question is an item. Only questions that are not consequential, and
+  # whose blind answer amounts to the recommendation, settle without the operator. For
+  # more blind answers, add more blind-answer and match states, each with its own facts.
+  judge:
+    skill: consequential
+    reads: [request, options, recommended, tradeoffs, parent.description]
+    writes: [consequential, consequential_reason]
+    next: [blind-answer, ask-operator]
+    requires: [{kind_is: question}]
+
+  # The blind worker is shown the question, never its options or recommendation.
+  blind-answer:
+    skill: blind-answer
+    reads: [request, parent.request, parent.description, parent.questions.answer]
+    writes: [blind_answer]
+    next: [match]
+    requires: [{fact_false: consequential}]
+
+  # The matcher is shown the options, never the recommendation.
+  match:
+    skill: match-answer
+    reads: [request, options, blind_answer]
+    writes: [matched]
+    next: [agreed, ask-operator]
+    requires: [{has_fact: blind_answer}]
+
+  agreed:
+    action: set_facts
+    with: {answer: {fact: recommended}}
+    next: [answered]
+    requires: [{facts_equal: [matched, recommended]}]
+
+  ask-operator:
+    action: wait
+    next: [answered]
+    requires: [{kind_is: question}]
+
+  answered:
+    requires: [{has_fact: answer}]
+
+# What differs on one platform, merged over the rest of this file there. A name matches
+# the platform it starts: linux, darwin, win32. Any configuration file may have this key.
+platforms:
+  linux:
+    modules:
+      sandbox: {module: bubblewrap}   # agent workers run confined wherever a Sandbox exists

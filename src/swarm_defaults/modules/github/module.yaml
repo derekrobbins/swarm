@@ -1,0 +1,42 @@
+name: github
+version: 1.0.0
+description: Code Hosting, Issue Tracking and Project Management on GitHub.
+provides:
+  code_hosting: 1
+  issue_tracking: 1
+  project_management: 1
+entry: github_module.py:create
+requires: [httpx]
+settings:
+  owner:
+    type: string
+    required: true
+    description: The user or organization that owns the repositories.
+  owner_type:
+    type: string
+    default: user
+    description: user or organization.
+  token:
+    type: secret
+    required: true
+    description: "Where the token comes from: {env: GITHUB_TOKEN} or {login: gh} for the gh command's login."
+  private:
+    type: boolean
+    default: true
+    description: Publish new repositories as private.
+  project_number:
+    type: integer
+    default: null
+    description: The GitHub Project board to mirror items onto.
+  status_field:
+    type: string
+    default: Status
+    description: The board's single-select field whose options are named after states.
+  api_url:
+    type: string
+    default: https://api.github.com
+  remote_url:
+    type: string
+    default: "https://github.com/{owner}/{name}.git"
+    description: Where branches are pushed; {owner} and {name} are filled in.
+tests: tests

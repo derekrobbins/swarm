@@ -1,0 +1,11 @@
+name: fake-code-hosting
+version: 1.0.0
+description: Code Hosting that keeps its pull requests in a JSON file, for testing.
+provides:
+  code_hosting: 1
+entry: fake_code_hosting.py:create
+settings:
+  state:
+    type: string
+    required: true
+    description: JSON file holding published repositories, pushed branches and pull requests.

@@ -1,0 +1,182 @@
+"""The swarm command."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any
+
+from swarm.app import Swarm
+from swarm.config import BUILTIN_COMMANDS, CommandDef, load_config
+from swarm.errors import SwarmError
+from swarm.paths import default_paths
+
+
+def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
+    """The commands the central configuration defines, and why there are none if it is broken."""
+    try:
+        return load_config(default_paths().config_file).commands, None
+    except SwarmError as e:
+        return {}, str(e)
+
+
+def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="swarm", description="Manage agentic workers through a software development workflow.")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("new", help="create and register a project")
+    s.add_argument("name")
+
+    for name, c in commands.items():
+        s = sub.add_parser(name, help=c.help or None)
+        s.set_defaults(configured=True)
+        if c.create is not None:
+            s.add_argument("target", metavar="project")
+            s.add_argument("text")
+        else:
+            s.add_argument("target", metavar="item")
+        if c.set is not None:
+            s.add_argument("value", nargs="?", help="yes or no, when the answer is yes or no")
+            g = s.add_mutually_exclusive_group()
+            g.add_argument("--option", type=int, help="the number of the option you choose")
+            g.add_argument("--text", help="your own words")
+
+    s = sub.add_parser("run", help="start the orchestrator for every registered project")
+    s.add_argument("--until-idle", action="store_true", help="stop when there is nothing left to pick up")
+
+    s = sub.add_parser("status", help="show items, claims, stalls and what is waiting for you")
+    s.add_argument("project", nargs="?")
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("history", help="show an item's facts, worker runs and transitions")
+    s.add_argument("item", type=int)
+    s.add_argument("--json", action="store_true")
+
+    s = sub.add_parser("retry", help="clear a stalled item so it is tried again")
+    s.add_argument("item", type=int)
+
+    s = sub.add_parser("impact", help="override an item's impact")
+    s.add_argument("item", type=int)
+    s.add_argument("impact", type=int)
+
+    s = sub.add_parser("module-test", help="run a module's own tests and the contract suites for its types")
+    s.add_argument("path")
+    s.add_argument("pytest_args", nargs=argparse.REMAINDER)
+    return p
+
+
+def _print_status(projects: list[dict[str, Any]]) -> None:
+    if not projects:
+        print("No projects. Create one with: swarm new <name>")
+    for p in projects:
+        print(f"{p['project']}  ({p['folder']})")
+        if not p["items"]:
+            print("  no items")
+        for i in p["items"]:
+            marks = []
+            if i["claimed"]:
+                marks.append("claimed")
+            if i["stalled"]:
+                marks.append(f"STALLED: {i['stalled_reason']}")
+            indent = "    " if i["parent_id"] else "  "
+            impact = i["impact"] if i["impact"] is not None else "-"
+            kind = i["kind"] or "-"
+            print(f"{indent}#{i['id']} [{i['state']}] {i['title']}  ({kind}, impact {impact})" + (f"  {'; '.join(marks)}" if marks else ""))
+            awaiting = i["awaiting"]
+            if awaiting:
+                print(f"{indent}  ? waiting for you: {i['request']}")
+                for n, choice in enumerate(awaiting["choices"] or [], 1):
+                    print(f"{indent}      {n}. {choice}")
+                for fact, value in awaiting["shows"].items():
+                    print(f"{indent}    {fact}: {value}")
+                how = "yes | no" if awaiting["yes_no"] else ("--option N | --text \"...\"" if awaiting["choices"] else "--text \"...\"")
+                print(f"{indent}    reply with: swarm {awaiting['command']} {i['id']} {how}")
+
+
+def _print_history(h: dict[str, Any]) -> None:
+    item = h["item"]
+    print(f"#{item['id']} [{item['state']}] {item['title'] or item['request']}")
+    for e in h["events"]:
+        if e["type"] == "transition":
+            print(f"  {e['at']}  {e['from'] or '-'} -> {e['to']}  ({e['detail']})")
+        elif e["type"] == "run":
+            where = f" on {e['server']}" if e["server"] else ""
+            print(f"  {e['at']}  {e['runs_on']} {e['skill']} attempt {e['attempt']}{where}: {e['outcome']}" + (f" - {e['error']}" if e["error"] else ""))
+        else:
+            print(f"  {e['at']}  {e['type']}: {e['detail']}")
+
+
+def _parse_unlisted(argv: list[str]) -> argparse.Namespace:
+    """A command the central configuration does not list may still be defined by a project."""
+    p = argparse.ArgumentParser(prog=f"swarm {argv[0]}", description="a command a project's configuration defines")
+    p.add_argument("target", metavar="project-or-item")
+    p.add_argument("words", nargs="?")
+    p.add_argument("--option", type=int)
+    p.add_argument("--text")
+    args = p.parse_args(argv[1:])
+    return argparse.Namespace(command=argv[0], configured=True, target=args.target,
+                              text=args.text or args.words, option=args.option)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    commands, config_error = _configured_commands()
+    listed = {*commands, *BUILTIN_COMMANDS}
+    if argv and not argv[0].startswith("-") and argv[0] not in listed:
+        args = _parse_unlisted(argv)
+    else:
+        args = _parser(commands).parse_args(argv)
+    if args.command == "module-test":
+        from swarm.modules.testing import run_module_tests
+
+        return run_module_tests(args.path, args.pytest_args)
+    swarm = Swarm()
+    try:
+        if getattr(args, "configured", False):
+            text = getattr(args, "text", None) or getattr(args, "value", None)
+            _print_command(swarm.command(args.command, args.target, text, getattr(args, "option", None)))
+            return 0
+        match args.command:
+            case "new":
+                r = swarm.new_project(args.name)
+                print(f"Created project {r['name']} in {r['folder']}")
+                if config_error:
+                    print(f"swarm: note: {config_error}", file=sys.stderr)
+            case "run":
+                swarm.run(until_idle=args.until_idle)
+            case "status":
+                data = swarm.status(args.project)
+                print(json.dumps(data, indent=1)) if args.json else _print_status(data)
+            case "history":
+                h = swarm.history(args.item)
+                print(json.dumps(h, indent=1, default=str)) if args.json else _print_history(h)
+            case "retry":
+                swarm.retry(args.item)
+                print(f"Item #{args.item} will be tried again.")
+            case "impact":
+                swarm.set_impact(args.item, args.impact)
+                print(f"Item #{args.item} now has impact {args.impact}.")
+    except SwarmError as e:
+        print(f"swarm: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        swarm.close()
+    return 0
+
+
+def _print_command(r: dict[str, Any]) -> None:
+    if "created" in r:
+        print(f"Created item #{r['created']}")
+    elif "set" in r:
+        print(f"Set {r['set']} on item #{r['item']}.")
+    elif r["moved"]:
+        print(f"Moved {', '.join(f'#{i}' for i in r['moved'])} to {r['state']}.")
+    else:
+        print("Nothing to move.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

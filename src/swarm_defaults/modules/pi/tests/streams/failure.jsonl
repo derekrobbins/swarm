@@ -1,0 +1,8 @@
+{"type":"session","version":3,"id":"s2","timestamp":"2026-12-01T00:00:00.000Z","cwd":"/wc"}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"500 Internal Server Error"}
+{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"500 Internal Server Error: model crashed"}}
+{"type":"auto_retry_end","success":false,"attempt":3,"finalError":"500 Internal Server Error: model crashed"}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}

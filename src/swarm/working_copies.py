@@ -1,0 +1,155 @@
+"""An item's branches and working copies, and Swarm's commit and verification of a change.
+
+Branches: `swarm/<top>` is a top-level item's integration branch, and `swarm/<top>-<item>`
+holds one leaf's change until it is merged into it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+from swarm.environment import worker_environment
+from swarm.errors import Stall
+from swarm.facts import write_files
+from swarm.items import ItemContext, item_label
+from swarm.project import PROTECTED_DIR
+from swarm.skills import WorkingCopyKind
+
+MAX_DIFF = 20_000
+MAX_OUTPUT = 10_000
+
+
+class WorkerFailure(Exception):
+    """The worker's attempt is discarded and counted as failed."""
+
+
+def integration_branch(top_id: int) -> str:
+    return f"swarm/{top_id}"
+
+
+def leaf_branch(top_id: int, item_id: int) -> str:
+    return f"swarm/{top_id}-{item_id}"
+
+
+def _protected(paths: list[str]) -> list[str]:
+    return [p for p in paths if p == PROTECTED_DIR or p.startswith(PROTECTED_DIR + "/")]
+
+
+class WorkingCopies:
+    def __init__(self, item: ItemContext, root: Path):
+        self.item = item
+        self.project = item.project
+        self.db = item.db
+        self.vc = item.project.vc
+        self.root = root / str(self.project.repository["id"])
+
+    @property
+    def integration(self) -> str:
+        return integration_branch(self.item.top_id())
+
+    @property
+    def leaf(self) -> str:
+        return leaf_branch(self.item.top_id(), self.item.id)
+
+    def scratch_path(self, purpose: str) -> Path:
+        return self.root / f"{purpose}{self.item.id}-{uuid.uuid4().hex[:8]}"
+
+    def base_ref(self) -> str:
+        """Read-only work sees the item's integration branch once it exists, else main."""
+        integ = self.integration
+        return integ if self.vc.branch_exists(self.project.repository_path, integ) else self.project.main_branch
+
+    def ensure_integration_branch(self) -> str:
+        integ = self.integration
+        if not self.vc.branch_exists(self.project.repository_path, integ):
+            self.vc.create_branch(self.project.repository_path, integ, self.project.main_branch)
+        return integ
+
+    def prepare(self, kind: WorkingCopyKind, write_facts: list[str]) -> Path | None:
+        """A fresh working copy of the kind a skill asks for. `write_facts` name facts holding
+        files to write into a branch working copy before the worker starts."""
+        if kind == "none":
+            return None
+        vc, repository, leaf = self.vc, self.project.repository_path, self.leaf
+        path = self.scratch_path("item")
+        self.db.add_working_copy(self.project.repository["id"], self.item.id, str(path))
+        if kind == "branch":
+            integ = self.ensure_integration_branch()
+            if not vc.branch_exists(repository, leaf):
+                vc.create_branch(repository, leaf, integ)
+            vc.create_working_copy(repository, str(path), leaf, True)
+            facts = self.db.facts(self.item.id)
+            for fact in write_facts:
+                write_files(path, facts.get(fact) or [])
+        elif kind == "item" and vc.branch_exists(repository, leaf):
+            vc.create_working_copy(repository, str(path), leaf, False)
+        else:
+            vc.create_working_copy(repository, str(path), self.base_ref(), False)
+        return path
+
+    def discard(self, kind: WorkingCopyKind, path: Path | None, failed: bool) -> None:
+        if path is None:
+            return
+        self.vc.remove_working_copy(self.project.repository_path, str(path))
+        self.db.remove_working_copy(str(path))
+        if failed and kind == "branch":
+            # A dead implementation worker's half-finished edits are never built on.
+            self.vc.delete_branch(self.project.repository_path, self.leaf)
+
+    def commit(self, path: Path, skill_name: str) -> None:
+        """Swarm, not the worker, commits a branch working copy; a change to the project's
+        configuration is refused as the worker's failure."""
+        vc, repository = self.vc, self.project.repository_path
+        touched = _protected(vc.uncommitted_paths(str(path)))
+        if touched:
+            raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
+        vc.commit(str(path), f"{item_label(self.item.row, 72)}\n\nSwarm item {self.item.id}, {skill_name}")
+        touched = _protected(vc.changed_paths(repository, self.integration, self.leaf))
+        if touched:
+            raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
+
+    def change(self) -> dict[str, Any]:
+        """The paths and diff of the item's branch against its integration branch."""
+        vc, repository = self.vc, self.project.repository_path
+        if not vc.branch_exists(repository, self.leaf):
+            raise Stall(f"there is no branch {self.leaf} with a change")
+        paths = vc.changed_paths(repository, self.integration, self.leaf)
+        return {"paths": paths, "diff": vc.diff(repository, self.integration, self.leaf)[:MAX_DIFF]}
+
+    def verify_branch(self) -> dict[str, Any]:
+        """Run the verification command in a fresh copy of the item's branch."""
+        if not self.vc.branch_exists(self.project.repository_path, self.leaf):
+            raise Stall(f"there is no branch {self.leaf} to verify")
+        path = self.prepare("item", [])
+        assert path is not None
+        try:
+            return self.verify(path)
+        finally:
+            self.discard("item", path, False)
+
+    def verify(self, path: Path) -> dict[str, Any]:
+        config = self.project.config
+        command = config.verification
+        if not command:
+            raise Stall("no verification command is configured for this project; set `verification` in .swarm/config.yaml")
+        prefix = self.project.sandbox_prefix(path, [])
+        args: list[str] | str
+        if prefix:
+            shell = ["cmd", "/c"] if sys.platform == "win32" else ["sh", "-c"]
+            args = [*prefix, *shell, command]
+        else:
+            args = command
+        try:
+            proc = subprocess.run(
+                args, cwd=path, shell=not prefix, capture_output=True, text=True,
+                env=worker_environment(config.worker_environment),
+                encoding="utf-8", errors="replace", timeout=config.limits.verification_timeout,
+            )
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "exit_code": None, "output": f"verification timed out: {command}"}
+        output = (proc.stdout + proc.stderr)[-MAX_OUTPUT:]
+        return {"passed": proc.returncode == 0, "exit_code": proc.returncode, "output": output}
