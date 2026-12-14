@@ -9,11 +9,12 @@ A skill is a Markdown file whose YAML front matter declares how its worker runs:
     tools: [read_files]      # abstract tool names, or tools a module supplies
     time_limit: 600          # seconds
     working_copy: base       # agent only: base, item or branch
-    inputs: [request, description, parent.spec]
-    result:
-      description: {type: text, description: The full intended behaviour.}
     ---
     The instructions.
+
+What a worker is shown and what it returns are not part of the skill: the step that runs
+it names the facts it `reads` and `writes`, and the state machine's facts table defines
+each fact once.
 
 Skills are taken from Swarm's built-in set, then the central skills directory, then the
 project's .swarm/skills directory; a later file of the same name replaces an earlier one.
@@ -22,17 +23,16 @@ Skills are never part of a module.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from swarm.errors import ConfigError
 from swarm.modules.contracts import ABSTRACT_TOOLS
-from swarm.results import FieldSpec, build_schema, parse_fields
 
 Runner = Literal["agent", "model"]
 WorkingCopyKind = Literal["none", "base", "item", "branch"]
@@ -46,8 +46,6 @@ class _Front(BaseModel):
     tools: list[str] = Field(default_factory=list)
     time_limit: float = Field(default=600, gt=0)
     working_copy: WorkingCopyKind | None = None
-    inputs: list[str] = Field(default_factory=list)
-    result: dict[str, Any]
     description: str = ""
 
 
@@ -60,20 +58,8 @@ class Skill:
     tools: list[str]
     time_limit: float
     working_copy: WorkingCopyKind
-    inputs: list[str]
-    fields: dict[str, FieldSpec]
     model: str | None = None
     thinking: str | None = None
-    _schemas: dict[tuple[str, ...], type[BaseModel]] = field(default_factory=dict, repr=False)
-
-    def schema(self, kinds: list[str]) -> type[BaseModel]:
-        key = tuple(kinds)
-        if key not in self._schemas:
-            self._schemas[key] = build_schema(self.name, self.fields, kinds)
-        return self._schemas[key]
-
-    def fields_of_type(self, field_type: str) -> list[str]:
-        return [n for n, f in self.fields.items() if f.type == field_type]
 
 
 def parse_skill(path: Path) -> Skill:
@@ -84,8 +70,14 @@ def parse_skill(path: Path) -> Skill:
     try:
         _, front, body = text.split("---", 2)
         data = yaml.safe_load(front) or {}
+    except (ValueError, yaml.YAMLError) as e:
+        raise ConfigError(f"skill {path}: {e}") from e
+    if isinstance(data, dict) and {"inputs", "result"} & set(data):
+        raise ConfigError(f"skill {path}: what a worker reads and writes belongs to the step that runs the "
+                          "skill (`reads:` and `writes:`), with each fact defined in the facts table")
+    try:
         fm = _Front.model_validate(data)
-    except (ValueError, yaml.YAMLError, ValidationError) as e:
+    except ValidationError as e:
         raise ConfigError(f"skill {path}: {e}") from e
     working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runner == "agent" else "none")
     if fm.runner == "model":
@@ -95,9 +87,6 @@ def parse_skill(path: Path) -> Skill:
             raise ConfigError(f"skill {path}: a model skill has no working copy")
     elif working_copy == "none":
         raise ConfigError(f"skill {path}: an agent skill needs a working copy: base, item or branch")
-    fields = parse_fields(fm.result, where=f"skill {path}")
-    if not fields:
-        raise ConfigError(f"skill {path}: result must declare at least one field")
     return Skill(
         name=name,
         path=path,
@@ -106,8 +95,6 @@ def parse_skill(path: Path) -> Skill:
         tools=fm.tools,
         time_limit=fm.time_limit,
         working_copy=working_copy,
-        inputs=fm.inputs,
-        fields=fields,
         model=fm.model,
         thinking=fm.thinking,
     )

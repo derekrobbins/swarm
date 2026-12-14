@@ -8,45 +8,51 @@ import sys
 from typing import Any
 
 from swarm.app import Swarm
+from swarm.config import BUILTIN_COMMANDS, CommandDef, load_config
 from swarm.errors import SwarmError
+from swarm.paths import default_paths
 
 
-def _parser() -> argparse.ArgumentParser:
+def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
+    """The commands the central configuration defines, and why there are none if it is broken."""
+    try:
+        return load_config(default_paths().config_file).commands, None
+    except SwarmError as e:
+        return {}, str(e)
+
+
+def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="swarm", description="Manage agentic workers through a software development workflow.")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("new", help="create and register a project")
     s.add_argument("name")
 
-    s = sub.add_parser("propose", help="propose an item in plain language")
-    s.add_argument("project")
-    s.add_argument("text")
-
-    s = sub.add_parser("research", help="ask a standalone research question")
-    s.add_argument("project")
-    s.add_argument("question")
+    for name, c in commands.items():
+        s = sub.add_parser(name, help=c.help or None)
+        s.set_defaults(configured=True)
+        if c.create is not None:
+            s.add_argument("target", metavar="project")
+            s.add_argument("text")
+        else:
+            s.add_argument("target", metavar="item")
+        if c.set is not None:
+            g = s.add_mutually_exclusive_group(required=True)
+            g.add_argument("--option", type=int, help="the number of the option you choose")
+            g.add_argument("--text", help="your own words")
 
     s = sub.add_parser("run", help="start the orchestrator for every registered project")
     s.add_argument("--until-idle", action="store_true", help="stop when there is nothing left to pick up")
 
-    s = sub.add_parser("status", help="show items, claims, stalls and questions waiting for you")
+    s = sub.add_parser("status", help="show items, claims, stalls and what is waiting for you")
     s.add_argument("project", nargs="?")
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("history", help="show an item's facts, questions, worker runs and transitions")
+    s = sub.add_parser("history", help="show an item's facts, worker runs and transitions")
     s.add_argument("item", type=int)
     s.add_argument("--json", action="store_true")
 
-    s = sub.add_parser("answer", help="answer a question")
-    s.add_argument("question", type=int)
-    g = s.add_mutually_exclusive_group(required=True)
-    g.add_argument("--option", type=int, help="the number of the option you choose")
-    g.add_argument("--text", help="your own answer")
-
     s = sub.add_parser("retry", help="clear a stalled item so it is tried again")
-    s.add_argument("item", type=int)
-
-    s = sub.add_parser("reject", help="reject an item and its unfinished children")
     s.add_argument("item", type=int)
 
     s = sub.add_parser("impact", help="override an item's impact")
@@ -76,16 +82,14 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
             impact = i["impact"] if i["impact"] is not None else "-"
             kind = i["kind"] or "-"
             print(f"{indent}#{i['id']} [{i['state']}] {i['title']}  ({kind}, impact {impact})" + (f"  {'; '.join(marks)}" if marks else ""))
-            for q in i["questions"]:
-                print(f"{indent}  ? question {q['id']}: {q['question']}")
-                for n, opt in enumerate(q["options"], 1):
-                    rec = "  (recommended)" if n == q["recommended"] else ""
-                    print(f"{indent}      {n}. {opt}{rec}")
-                if q["tradeoffs"]:
-                    print(f"{indent}    trade-offs: {q['tradeoffs']}")
-                for d in q["dissent"]:
-                    picked = "none of the options" if d["option"] is None else f"option {d['option'] + 1}"
-                    print(f"{indent}    a blind answer disagreed ({picked}): {d['answer']}")
+            awaiting = i["awaiting"]
+            if awaiting:
+                print(f"{indent}  ? waiting for you: {i['request']}")
+                for n, choice in enumerate(awaiting["choices"] or [], 1):
+                    print(f"{indent}      {n}. {choice}")
+                for fact, value in awaiting["shows"].items():
+                    print(f"{indent}    {fact}: {value}")
+                print(f"{indent}    reply with: swarm {awaiting['command']} {i['id']} --option N | --text \"...\"")
 
 
 def _print_history(h: dict[str, Any]) -> None:
@@ -101,22 +105,41 @@ def _print_history(h: dict[str, Any]) -> None:
             print(f"  {e['at']}  {e['type']}: {e['detail']}")
 
 
+def _parse_unlisted(argv: list[str]) -> argparse.Namespace:
+    """A command the central configuration does not list may still be defined by a project."""
+    p = argparse.ArgumentParser(prog=f"swarm {argv[0]}", description="a command a project's configuration defines")
+    p.add_argument("target", metavar="project-or-item")
+    p.add_argument("words", nargs="?")
+    p.add_argument("--option", type=int)
+    p.add_argument("--text")
+    args = p.parse_args(argv[1:])
+    return argparse.Namespace(command=argv[0], configured=True, target=args.target,
+                              text=args.text or args.words, option=args.option)
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    commands, config_error = _configured_commands()
+    listed = {*commands, *BUILTIN_COMMANDS}
+    if argv and not argv[0].startswith("-") and argv[0] not in listed:
+        args = _parse_unlisted(argv)
+    else:
+        args = _parser(commands).parse_args(argv)
     if args.command == "module-test":
         from swarm.modules.testing import run_module_tests
 
         return run_module_tests(args.path, args.pytest_args)
     swarm = Swarm()
     try:
+        if getattr(args, "configured", False):
+            _print_command(swarm.command(args.command, args.target, getattr(args, "text", None), getattr(args, "option", None)))
+            return 0
         match args.command:
             case "new":
                 r = swarm.new_project(args.name)
                 print(f"Created project {r['name']} in {r['folder']}")
-            case "propose":
-                print(f"Proposed item #{swarm.propose(args.project, args.text)}")
-            case "research":
-                print(f"Added research question #{swarm.research(args.project, args.question)}")
+                if config_error:
+                    print(f"swarm: note: {config_error}", file=sys.stderr)
             case "run":
                 swarm.run(until_idle=args.until_idle)
             case "status":
@@ -125,15 +148,9 @@ def main(argv: list[str] | None = None) -> int:
             case "history":
                 h = swarm.history(args.item)
                 print(json.dumps(h, indent=1, default=str)) if args.json else _print_history(h)
-            case "answer":
-                r = swarm.answer(args.question, option=args.option, text=args.text)
-                print(f"Answered. Item #{r['item_id']}" + (f" moved to {r['moved_to']}." if r["moved_to"] else "."))
             case "retry":
                 swarm.retry(args.item)
                 print(f"Item #{args.item} will be tried again.")
-            case "reject":
-                ids = swarm.reject(args.item)
-                print("Rejected " + ", ".join(f"#{i}" for i in ids) if ids else "Nothing to reject.")
             case "impact":
                 swarm.set_impact(args.item, args.impact)
                 print(f"Item #{args.item} now has impact {args.impact}.")
@@ -145,6 +162,17 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         swarm.close()
     return 0
+
+
+def _print_command(r: dict[str, Any]) -> None:
+    if "created" in r:
+        print(f"Created item #{r['created']}")
+    elif "set" in r:
+        print(f"Set {r['set']} on item #{r['item']}.")
+    elif r["moved"]:
+        print(f"Moved {', '.join(f'#{i}' for i in r['moved'])} to {r['state']}.")
+    else:
+        print("Nothing to move.")
 
 
 if __name__ == "__main__":

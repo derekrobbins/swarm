@@ -2,17 +2,6 @@
 description: Decide what an item is and how much it matters.
 runner: model
 time_limit: 120
-inputs: [request]
-result:
-  kind:
-    type: kind
-    description: "What the item is."
-  impact:
-    type: impact
-    description: "How much it matters, from 1 (barely) to 5 (critical)."
-  title:
-    type: title
-    description: "A short title, under 60 characters, in plain words."
 ---
 You classify one item of software work that an operator proposed in plain language.
 

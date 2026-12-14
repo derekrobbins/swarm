@@ -4,14 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, kind, findings, questions, parent.description, ancestors.spec]
-result:
-  description:
-    type: text
-    description: "The full intended behaviour, in plain language."
-  unknowns:
-    type: text_list
-    description: "Facts you would need researched before this can be described properly. Empty if none."
 ---
 You expand one item: turn its request into a full description of the behaviour intended,
 so later work starts from something well defined.

@@ -1,21 +1,25 @@
-"""Result field types, each defined once as a Pydantic type.
+"""Fact types, each defined once as a Pydantic type, and the facts table that uses them.
 
-A skill declares its result as named fields of these types. Swarm builds the result
-schema from them, sends it to the model server, validates every result against it itself,
-and records each field according to its type:
+The state machine's `facts:` table defines every fact once: its type and description.
+A step names the facts it writes; Swarm builds the result schema from their definitions,
+sends it to the model server, validates every result against it itself, and records each
+fact according to its type:
 
-    text, text_list, boolean, integer, option, files   a fact named after the field
-    kind, impact, title                                 the item's kind, impact or title
-    questions                                           questions raised on the item
-    findings                                            findings, kept only if their quote checks
-    children                                            child items (decomposition)
+    text, text_list, boolean, integer, data,   the fact (data: any JSON object)
+    files
+    option                                     the chosen entry of the list held by the
+                                               fact named in `choices`
+    kind, impact, title                        the item's kind, impact or title
+    findings                                   the fact, keeping only findings whose quote checks
+    questions                                  one child item per question (see `creates`)
+    children                                   child items (decomposition; see `creates`)
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, field_validator, model_validator
 
 from swarm.errors import ConfigError
 
@@ -73,7 +77,7 @@ def _children_type() -> Any:
 
 
 FIELD_TYPES = (
-    "text", "text_list", "boolean", "integer", "option", "files",
+    "text", "text_list", "boolean", "integer", "data", "option", "files",
     "kind", "impact", "title", "questions", "findings", "children",
 )
 
@@ -88,6 +92,8 @@ def _python_type(field_type: str, kinds: list[str]) -> Any:
             return bool
         case "integer":
             return int
+        case "data":
+            return dict[str, Any]
         case "option":
             return int | None
         case "files":
@@ -105,28 +111,59 @@ def _python_type(field_type: str, kinds: list[str]) -> Any:
     raise ConfigError(f"unknown result field type {field_type!r}; expected one of {', '.join(FIELD_TYPES)}")
 
 
-class FieldSpec(_Out):
+CREATING_TYPES = ("questions", "children")
+QUESTION_PARTS = ("options", "recommended", "tradeoffs")
+
+
+class FilesFirst(_Out):
+    """Make the first child carry the parent's drafted files, blocking its siblings."""
+
+    fact: str
+    title: str
+    state: str
+    facts: dict[str, Any] = Field(default_factory=dict)
+
+
+class Creates(_Out):
+    """Where the items a `questions` or `children` fact creates go."""
+
+    state: str
+    kind: str | None = None  # default: the parent's kind
+    parts: dict[str, str] = Field(default_factory=dict)  # questions: the fact each part is recorded as
+    files_first: FilesFirst | None = None  # children only
+
+
+class FactDef(_Out):
     type: str
     description: str = ""
+    choices: str | None = None  # option: the fact holding the list to choose from
+    creates: Creates | None = None  # questions and children
+
+    def check(self, name: str) -> None:
+        where = f"fact {name!r}"
+        if self.type not in FIELD_TYPES:
+            raise ConfigError(f"{where} has unknown type {self.type!r}; expected one of {', '.join(FIELD_TYPES)}")
+        if (self.type == "option") != (self.choices is not None):
+            raise ConfigError(f"{where}: `choices` names the fact holding the list, and only an option has one")
+        if (self.type in CREATING_TYPES) != (self.creates is not None):
+            raise ConfigError(f"{where}: `creates` says where created items go, and only questions and children have it")
+        if self.creates is not None:
+            if self.type != "questions" and self.creates.parts:
+                raise ConfigError(f"{where}: only questions have `parts`")
+            unknown = sorted(set(self.creates.parts) - set(QUESTION_PARTS))
+            if unknown:
+                raise ConfigError(f"{where}: unknown question parts {', '.join(unknown)}; expected {', '.join(QUESTION_PARTS)}")
+            if self.type != "children" and self.creates.files_first is not None:
+                raise ConfigError(f"{where}: only children have `files_first`")
 
 
-def parse_fields(raw: dict[str, Any], where: str) -> dict[str, FieldSpec]:
-    fields: dict[str, FieldSpec] = {}
-    for name, spec in (raw or {}).items():
-        try:
-            fs = FieldSpec(type=spec) if isinstance(spec, str) else FieldSpec.model_validate(spec)
-        except ValidationError as e:
-            raise ConfigError(f"{where}: field {name!r}: {e}") from e
-        if fs.type not in FIELD_TYPES:
-            raise ConfigError(f"{where}: field {name!r} has unknown type {fs.type!r}; expected one of {', '.join(FIELD_TYPES)}")
-        fields[name] = fs
-    return fields
-
-
-def build_schema(name: str, fields: dict[str, FieldSpec], kinds: list[str]) -> type[BaseModel]:
+def build_schema(name: str, fields: dict[str, FactDef], kinds: list[str]) -> type[BaseModel]:
     definitions: dict[str, Any] = {}
     for field_name, fs in fields.items():
-        definitions[field_name] = (_python_type(fs.type, kinds), Field(description=fs.description or None))
+        description = fs.description
+        if fs.type == "option":
+            description = f"{description} Index (from 0) into {fs.choices}, or null if none fits.".strip()
+        definitions[field_name] = (_python_type(fs.type, kinds), Field(description=description or None))
     model = create_model(f"{name.title().replace('-', '')}Result", __config__=ConfigDict(extra="forbid"), **definitions)
 
     children = [n for n, fs in fields.items() if fs.type == "children"]

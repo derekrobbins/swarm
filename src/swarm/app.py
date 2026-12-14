@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from swarm.bridge import ToolBridge
-from swarm.config import PROJECT_CONFIG_NAME, load_config, project_config_dir, raw_central
+from swarm.config import (
+    PROJECT_CONFIG_NAME, CommandDef, CreateEffect, MoveEffect, SetEffect, load_config, project_config_dir, raw_central,
+)
 from swarm.db import Db
 from swarm.engine import validate_project
-from swarm.items import ItemContext, effective_impact, item_label
+from swarm.items import effective_impact, item_label
 from swarm.project import ProjectContext
 from swarm.errors import SwarmError
 from swarm.modules.contracts import CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, VERSION_CONTROL
@@ -160,47 +162,74 @@ class Swarm:
             published = modules.get(CODE_HOSTING).publish(str(folder), name)
         return {"id": pid, "name": name, "folder": str(folder), "main_branch": main, "published": published}
 
-    def _command_item(self, command: str, project: str, text: str) -> int:
-        if not text.strip():
+    # Commands the configuration defines
+
+    def command(self, name: str, target: str, text: str | None = None, option: int | None = None) -> dict[str, Any]:
+        """Run a command the project's configuration defines: `create` takes a project and
+        text; `set` and `move` take an item."""
+        if self.db.project(target) is not None or not target.lstrip("#").isdigit():
+            row = self.project_row(target)
+            config = load_config(self.paths.config_file, Path(row["folder"]))
+            c = _configured(config.commands, name, row["name"])
+            if not isinstance(c.effect, CreateEffect):
+                raise SwarmError(f"the {name!r} command acts on an item; name an item number")
+            return {"created": self._create(c.effect, row, text)}
+        item = self.item_row(int(target.lstrip("#")))
+        project = self.project(item["project_id"])
+        effect = _configured(project.config.commands, name, project.row["name"]).effect
+        if isinstance(effect, SetEffect):
+            self._set(name, effect, project, item, text, option)
+            return {"set": effect.fact, "item": item["id"]}
+        if isinstance(effect, MoveEffect):
+            return {"moved": self._move(name, effect, project, item), "state": effect.state}
+        raise SwarmError(f"the {name!r} command creates items in a project; name a project, not an item")
+
+    def _create(self, effect: CreateEffect, row: Any, text: str | None) -> int:
+        if not text or not text.strip():
             raise SwarmError("say what the item is")
-        row = self.project_row(project)
-        config = load_config(self.paths.config_file, Path(row["folder"]))
-        c = config.commands.get(command)
-        if c is None:
-            raise SwarmError(f"no entry state is configured for the {command!r} command")
-        item_id = self.db.add_item(row["id"], text.strip(), c.state, kind=c.kind)
+        item_id = self.db.add_item(row["id"], text.strip(), effect.state, kind=effect.kind)
         self._mirror_quietly(row["id"], item_id)
         return item_id
 
-    def propose(self, project: str, text: str) -> int:
-        return self._command_item("propose", project, text)
-
-    def research(self, project: str, question: str) -> int:
-        return self._command_item("research", project, question)
-
-    def answer(self, question_id: int, option: int | None = None, text: str | None = None) -> dict[str, Any]:
-        q = self.db.question(question_id)
-        if q is None:
-            raise SwarmError(f"no question {question_id}")
-        if q["status"] != "open":
-            raise SwarmError(f"question {question_id} is already settled")
+    def _set(self, name: str, effect: SetEffect, project: ProjectContext, item: Any, text: str | None, option: int | None) -> None:
+        if item["state"] not in effect.states:
+            raise SwarmError(f"item {item['id']} is in {item['state']!r}, not waiting for {name!r}")
         if (option is None) == (text is None or not text.strip()):
-            raise SwarmError("answer with an option number or your own text, not both")
+            raise SwarmError("give one of an option number or your own text")
         if option is not None:
-            if not 1 <= option <= len(q["options"]):
-                raise SwarmError(f"choose an option from 1 to {len(q['options'])}")
-            self.db.settle_question(question_id, q["options"][option - 1], option - 1, "operator")
+            choices = self.db.facts(item["id"]).get(effect.choices) if effect.choices else None
+            if not choices:
+                raise SwarmError(f"item {item['id']} has no options to choose from; give your own text")
+            if not 1 <= option <= len(choices):
+                raise SwarmError(f"choose an option from 1 to {len(choices)}")
+            value = choices[option - 1]
         else:
             assert text is not None
-            self.db.settle_question(question_id, text.strip(), None, "operator")
-        item = self.item_row(q["item_id"])
-        self.db.add_event(item["id"], "answered", f"question {question_id}")
-        moved = None
-        project = self.project(item["project_id"])
-        if project.state(item["state"]).waits_for_operator and not self.db.questions(item["id"], "open") and not item["claim"]:
-            moved = ItemContext(self.db, project, item["id"]).route(item["state"], "the operator answered")
-            self.mirror(project, item["id"])
-        return {"item_id": item["id"], "moved_to": moved}
+            value = text.strip()
+        self.db.set_fact(item["id"], effect.fact, value)
+        self.db.add_event(item["id"], name, f"{effect.fact} set by the operator")
+        self.db.set_item(item["id"], rest_until=0)
+        self.mirror(project, item["id"])
+
+    def _move(self, name: str, effect: MoveEffect, project: ProjectContext, item: Any) -> list[int]:
+        states = project.config.states
+        affected = []
+        stack = [item["id"]]
+        while stack:
+            row = self.item_row(stack.pop())
+            if effect.descendants:
+                stack.extend(c["id"] for c in self.db.children(row["id"]))
+            if row["state"] not in states or states[row["state"]].is_terminal:
+                continue
+            for fact, value in effect.facts.items():
+                self.db.set_fact(row["id"], fact, value)
+            self.db.move(row["id"], row["state"], effect.state, f"{name} by the operator")
+            self.db.set_item(row["id"], stalled=0, stalled_reason=None)
+            affected.append(row["id"])
+            self.mirror(project, row["id"])
+        return affected
+
+    # Commands on Swarm itself
 
     def retry(self, item_id: int) -> None:
         item = self.item_row(item_id)
@@ -209,26 +238,6 @@ class Swarm:
         self.db.set_item(item_id, stalled=0, stalled_reason=None, rest_until=0, visit_epoch=self.db.last_transition_id(item_id))
         self.db.add_event(item_id, "retry", "cleared by the operator")
         self._mirror_quietly(item["project_id"], item_id)
-
-    def reject(self, item_id: int) -> list[int]:
-        item = self.item_row(item_id)
-        project = self.project(item["project_id"])
-        rejected_state = project.config.rejected_state
-        done_state = project.config.done_state
-        affected = []
-        stack = [item_id]
-        while stack:
-            iid = stack.pop()
-            row = self.item_row(iid)
-            stack.extend(c["id"] for c in self.db.children(iid))
-            if row["state"] in (done_state, rejected_state):
-                continue
-            self.db.set_fact(iid, "rejected", True)
-            self.db.move(iid, row["state"], rejected_state, "rejected by the operator")
-            self.db.set_item(iid, stalled=0, stalled_reason=None)
-            affected.append(iid)
-            self.mirror(project, iid)
-        return affected
 
     def set_impact(self, item_id: int, impact: int) -> None:
         if not 1 <= impact <= 5:
@@ -244,28 +253,28 @@ class Swarm:
         projects = [self.project_row(project)] if project else self.db.projects()
         out = []
         for p in projects:
-            items = []
             try:
-                states = load_config(self.paths.config_file, Path(p["folder"])).states
-                operator_states = {n for n, s in states.items() if s.waits_for_operator}
+                commands = load_config(self.paths.config_file, Path(p["folder"])).commands
             except SwarmError:
-                operator_states = set()
+                commands = {}
+            waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
+            items = []
             for i in self.db.items(p["id"]):
-                waiting = []
-                if i["state"] in operator_states:
-                    for q in self.db.questions(i["id"], "open"):
-                        waiting.append({
-                            "id": q["id"], "question": q["text"], "options": q["options"],
-                            "recommended": q["recommended"] + 1, "tradeoffs": q["tradeoffs"],
-                            "consequential": q["consequential"],
-                            "dissent": [a for a in q["blind_answers"] if a["option"] != q["recommended"]],
-                        })
-                items.append({
-                    "id": i["id"], "title": item_label(i), "kind": i["kind"],
+                entry = {
+                    "id": i["id"], "title": item_label(i), "request": i["request"], "kind": i["kind"],
                     "impact": effective_impact(i), "state": i["state"], "parent_id": i["parent_id"],
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
-                    "stalled_reason": i["stalled_reason"], "questions": waiting,
-                })
+                    "stalled_reason": i["stalled_reason"], "awaiting": None,
+                }
+                if i["state"] in waiting_on:
+                    name, effect = waiting_on[i["state"]]
+                    facts = self.db.facts(i["id"])
+                    entry["awaiting"] = {
+                        "command": name,
+                        "choices": facts.get(effect.choices) if effect.choices else None,
+                        "shows": {f: facts[f] for f in effect.shows if f in facts},
+                    }
+                items.append(entry)
             out.append({"project": p["name"], "folder": p["folder"], "items": items})
         return out
 
@@ -275,7 +284,6 @@ class Swarm:
             "item": {"id": item["id"], "title": item["title"], "request": item["request"], "state": item["state"]},
             "facts": self.db.facts(item_id),
             "findings": [dict(f) for f in self.db.findings(item_id, kept_only=False)],
-            "questions": self.db.questions(item_id),
             "children": [c["id"] for c in self.db.children(item_id)],
             "blockers": [b["id"] for b in self.db.blockers(item_id)],
             "events": self.db.history(item_id),
@@ -285,3 +293,10 @@ class Swarm:
         from swarm.orchestrator import Orchestrator
 
         Orchestrator(self).run(until_idle=until_idle)
+
+
+def _configured(commands: dict[str, CommandDef], name: str, project: str) -> CommandDef:
+    if name not in commands:
+        known = ", ".join(sorted(commands)) or "none"
+        raise SwarmError(f"project {project!r} configures no {name!r} command; its commands: {known}")
+    return commands[name]

@@ -1,8 +1,8 @@
 """Doing the work an item waits for, recording what it produced, and moving it on.
 
-Nothing here knows the names of the default states. A state's work is its configured
-steps: skills, whose results are recorded according to their field types, and Swarm's own
-actions (see actions.py).
+Nothing here knows the names of the default states, skills or facts. A state's work is
+its configured steps: skills, which write the facts the step names (each recorded by its
+type in the facts table), and Swarm's own actions (see actions.py).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from pydantic import BaseModel, ValidationError
 
 from swarm.actions import REGISTRY, Outcome
+from swarm.config import Step
 from swarm.db import now
 from swarm.environment import worker_environment
 from swarm.errors import ConfigError, Stall
@@ -24,6 +25,7 @@ from swarm.items import ItemContext, effective_impact
 from swarm.machine import passes
 from swarm.modules.contracts import AGENT, MODEL
 from swarm.project import ProjectContext
+from swarm.results import build_schema
 from swarm.skills import Skill
 from swarm.working_copies import WorkerFailure, WorkingCopies
 from swarm.workers import (
@@ -70,7 +72,7 @@ class Transition:
             if step.when and not passes(step.when, self.item.view(), self.project.checks):
                 continue
             if step.skill:
-                self.run_skill_step(step.skill)
+                self.run_skill_step(step)
                 continue
             assert step.action is not None
             if REGISTRY[step.action].run(self, step.with_) is Outcome.REST:
@@ -84,24 +86,29 @@ class Transition:
 
     # Workers
 
-    def run_skill_step(self, skill_name: str) -> None:
-        skill = self.project.skill(skill_name)
+    def run_skill_step(self, step: Step) -> None:
+        assert step.skill is not None
+        skill = self.project.skill(step.skill)
 
         def after(result: BaseModel, wc: Path | None, run_id: int) -> None:
             if skill.working_copy == "branch":
                 assert wc is not None
-                self.working_copies.commit_and_verify(wc, skill.name, run_id)
-            self.record_result(skill, result, run_id, wc)
+                self.working_copies.commit(wc, skill.name)
+            self.record_result(step.writes, result, run_id, wc)
 
-        self.run_worker(skill, {}, after)
+        self.run_worker(skill, step.reads, step.writes, after)
 
-    def run_worker(self, skill: Skill, extras: dict[str, Any], after: AfterResult | None = None) -> BaseModel:
+    def schema(self, writes: list[str]) -> type[BaseModel]:
+        config = self.project.config
+        return build_schema("-".join(writes), {name: config.facts[name] for name in writes}, config.kinds)
+
+    def run_worker(self, skill: Skill, reads: list[str], writes: list[str], after: AfterResult | None = None) -> BaseModel:
         """Run one worker with Swarm's retries, validation and time limit. Returns the validated result."""
         config = self.project.config
         model = choose_model(config, skill)
         if model is None:
             raise Stall(f"no model is configured for skill {skill.name!r}")
-        job = Assignment(skill, model, self.item.render_inputs(skill.inputs, extras), skill.schema(config.kinds))
+        job = Assignment(skill, model, self.item.render_inputs(reads), self.schema(writes))
         limits = config.limits
         write_facts = self.project.state(self.state).write_files
         last_error = ""
@@ -193,21 +200,24 @@ class Transition:
             if token:
                 self.swarm.bridge.revoke(token)
 
-    # Recording results by field type
+    # Recording results by fact type
 
-    def record_result(self, skill: Skill, result: BaseModel, run_id: int, wc: Path | None) -> None:
-        db, item_id = self.db, self.item.id
-        for name, spec in skill.fields.items():
+    def record_result(self, writes: list[str], result: BaseModel, run_id: int, wc: Path | None) -> None:
+        db, item_id, config = self.db, self.item.id, self.project.config
+        dumped = result.model_dump(mode="json")
+        for name in writes:
+            fact = config.facts[name]
             value = getattr(result, name)
-            match spec.type:
+            match fact.type:
                 case "kind" | "impact" | "title":
-                    if spec.type == "impact" and self.item.row["impact_override"] is not None:
+                    if fact.type == "impact" and self.item.row["impact_override"] is not None:
                         db.set_fact(item_id, name, value, run_id)
                     else:
-                        db.set_item(item_id, **{spec.type: value})
+                        db.set_item(item_id, **{fact.type: value})
                 case "questions":
-                    for q in value:
-                        db.add_question(item_id, self.state, q.question, q.options, q.recommended, q.tradeoffs)
+                    self.raise_questions(name, value)
+                case "children":
+                    self.decompose(name, value)
                 case "findings":
                     kept = []
                     for f in value:
@@ -216,33 +226,51 @@ class Transition:
                         if ok:
                             kept.append({"claim": f.claim, "source": f.source, "quote": f.quote})
                     db.set_fact(item_id, name, kept, run_id)
-                case "children":
-                    self.decompose(value)
+                case "option":
+                    assert fact.choices is not None
+                    choices = db.facts(item_id).get(fact.choices) or []
+                    db.set_fact(item_id, name, choices[value] if value is not None and 0 <= value < len(choices) else None, run_id)
                 case _:
-                    db.set_fact(item_id, name, json.loads(json.dumps(result.model_dump(mode="json")[name])), run_id)
+                    db.set_fact(item_id, name, dumped[name], run_id)
 
-    def decompose(self, children: list[Any]) -> None:
-        options = self.project.state(self.state).children
-        if options is None:
-            raise Stall(f"state {self.state!r} has no `children` options, so it cannot create child items")
+    def _add_child(self, via: str, request: str, title: str | None, state: str, kind: str | None) -> int:
+        row = self.item.row
+        return self.db.add_item(
+            row["project_id"], request, state, title=title, kind=kind or row["kind"], impact=effective_impact(row),
+            parent_id=self.item.id, depth=row["depth"] + 1, via=via,
+        )
+
+    def raise_questions(self, via: str, questions: list[Any]) -> None:
+        """Each question becomes a child item, its parts recorded as the facts `parts` names."""
+        creates = self.project.config.facts[via].creates
+        assert creates is not None
+        for q in questions:
+            question_id = self._add_child(via, q.question, None, creates.state, creates.kind)
+            parts = {"options": q.options, "recommended": q.options[q.recommended], "tradeoffs": q.tradeoffs}
+            for part, fact in creates.parts.items():
+                self.db.set_fact(question_id, fact, parts[part])
+            self.swarm.mirror(self.project, question_id)
+
+    def decompose(self, via: str, children: list[Any]) -> None:
+        creates = self.project.config.facts[via].creates
+        assert creates is not None
         db, row = self.db, self.item.row
         limit = self.project.config.limits.depth_limit
         if row["depth"] + 1 > limit:
             raise Stall(f"decomposition depth limit reached ({limit})")
-        common = dict(kind=row["kind"], impact=effective_impact(row), parent_id=self.item.id, depth=row["depth"] + 1)
         first: int | None = None
-        files_first = options.files_first
+        files_first = creates.files_first
         facts = db.facts(self.item.id)
         if files_first and facts.get(files_first.fact):
             # The drafted files go in first, in their own child that every other child waits for.
-            first = db.add_item(row["project_id"], files_first.title, files_first.state, title=files_first.title, **common)
+            first = self._add_child(via, files_first.title, files_first.title, files_first.state, creates.kind)
             db.set_fact(first, files_first.fact, facts[files_first.fact])
             for k, v in files_first.facts.items():
                 db.set_fact(first, k, v)
             db.set_fact(self.item.id, files_first.fact, None)
         created: list[int] = []
         for child in children:
-            child_id = db.add_item(row["project_id"], child.description, options.state, title=child.title, **common)
+            child_id = self._add_child(via, child.description, child.title, creates.state, creates.kind)
             for b in child.blocked_by:
                 db.add_blocker(child_id, created[b])
             if first is not None:
@@ -253,7 +281,7 @@ class Transition:
 
 
 def validate_project(project: ProjectContext) -> None:
-    """Check that a project's configuration, skills and modules fit together, before running."""
+    """Check that a project's skills and modules fit its configuration, before running."""
     from swarm.machine import validate_requirements
     from swarm.skills import validate_tools
 
@@ -262,11 +290,5 @@ def validate_project(project: ProjectContext) -> None:
         validate_requirements(s.requires, where=f"state {name!r}", module_checks=project.checks)
         for step in s.work():
             validate_requirements(step.when, where=f"state {name!r}", module_checks=project.checks)
-            if step.action:
-                REGISTRY[step.action].validate(project, name, step.with_)
-                continue
-            assert step.skill is not None
-            if step.skill not in project.skills:
+            if step.skill and step.skill not in project.skills:
                 raise ConfigError(f"state {name!r} uses skill {step.skill!r}, which does not exist")
-            if project.skills[step.skill].fields_of_type("children") and s.children is None:
-                raise ConfigError(f"state {name!r} runs {step.skill!r}, which creates children, but has no `children` options")

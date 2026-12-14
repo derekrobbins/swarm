@@ -22,6 +22,14 @@ from swarm.errors import ConfigError
 
 
 @dataclass
+class Related:
+    """A child or blocker as requirements see it."""
+
+    state: str
+    via: str | None = None  # for a child: the fact whose value created it
+
+
+@dataclass
 class ItemView:
     """What requirements may look at: an item's recorded facts and its relations."""
 
@@ -33,21 +41,27 @@ class ItemView:
     origin: str | None
     depth: int
     facts: dict[str, Any] = field(default_factory=dict)
-    open_questions: int = 0
-    consequential_questions: int = 0
-    settled_questions: int = 0
-    children_done: list[bool] = field(default_factory=list)
-    blockers_done: list[bool] = field(default_factory=list)
+    children: list[Related] = field(default_factory=list)
+    blockers: list[Related] = field(default_factory=list)
 
     def as_data(self) -> dict[str, Any]:
         return {
             "id": self.id, "kind": self.kind, "state": self.state, "impact": self.impact,
-            "parent_id": self.parent_id, "origin": self.origin, "depth": self.depth,
-            "facts": self.facts, "open_questions": self.open_questions,
-            "consequential_questions": self.consequential_questions,
-            "settled_questions": self.settled_questions,
-            "children_done": self.children_done, "blockers_done": self.blockers_done,
+            "parent_id": self.parent_id, "origin": self.origin, "depth": self.depth, "facts": self.facts,
+            "children": [{"state": c.state, "via": c.via} for c in self.children],
+            "blockers": [{"state": b.state} for b in self.blockers],
         }
+
+    def fact(self, path: str) -> Any:
+        """A fact's value, or a value inside it with a dotted path (`verification.passed`)."""
+        name, *keys = path.split(".")
+        value = self.facts.get(name)
+        for key in keys:
+            value = value.get(key) if isinstance(value, dict) else None
+        return value
+
+    def children_via(self, via: str | None) -> list[Related]:
+        return [c for c in self.children if via is None or c.via == via]
 
 
 def _as_list(arg: Any) -> list[Any]:
@@ -58,51 +72,51 @@ def _empty(v: Any) -> bool:
     return v is None or v == [] or v == "" or v == {}
 
 
-def _truthy_fact(v: Any) -> bool:
-    if isinstance(v, dict) and "passed" in v:
-        return bool(v["passed"])
-    return v is True
+def _states_and_via(arg: Any) -> tuple[list[str], str | None]:
+    if isinstance(arg, dict):
+        return _as_list(arg.get("states", [])), arg.get("via")
+    return _as_list(arg), None
+
+
+def _children_in(i: ItemView, arg: Any) -> bool:
+    states, via = _states_and_via(arg)
+    return all(c.state in states for c in i.children_via(via))
 
 
 _NO_ARG: dict[str, Callable[[ItemView], bool]] = {
     "has_kind": lambda i: i.kind is not None,
     "no_kind": lambda i: i.kind is None,
-    "open_questions": lambda i: i.open_questions > 0,
-    "no_open_questions": lambda i: i.open_questions == 0,
-    "consequential_questions": lambda i: i.consequential_questions > 0,
-    "settled_questions": lambda i: i.settled_questions > 0,
-    "has_children": lambda i: bool(i.children_done),
-    "no_children": lambda i: not i.children_done,
-    "all_children_done": lambda i: bool(i.children_done) and all(i.children_done),
-    "undone_blockers": lambda i: not all(i.blockers_done),
-    "no_undone_blockers": lambda i: all(i.blockers_done),
-    # Facts Swarm itself records: verification after a change, and the merge action's outcome.
-    "verification_passed": lambda i: _truthy_fact(i.facts.get("verification")),
-    "verification_failed": lambda i: i.facts.get("verification") is not None and not _truthy_fact(i.facts.get("verification")),
-    "merged": lambda i: i.facts.get("merged") is True,
-    "merged_to_main": lambda i: i.facts.get("merged_to_main") is True,
-    "merge_conflict": lambda i: not _empty(i.facts.get("merge_conflict")),
     "has_origin": lambda i: i.origin is not None,
     "top_level": lambda i: i.parent_id is None,
     "has_parent": lambda i: i.parent_id is not None,
-    "rejected": lambda i: i.facts.get("rejected") is True,
-    "not_rejected": lambda i: i.facts.get("rejected") is not True,
+}
+
+# Checks that may be written bare or with an argument: the fact whose value created the
+# children (`{has_children: questions}`); bare, any child counts.
+_OPTIONAL_ARG: dict[str, Callable[[ItemView, Any], bool]] = {
+    "has_children": lambda i, via: bool(i.children_via(via)),
+    "no_children": lambda i, via: not i.children_via(via),
 }
 
 _WITH_ARG: dict[str, Callable[[ItemView, Any], bool]] = {
     "kind_is": lambda i, a: i.kind in _as_list(a),
     "kind_not": lambda i, a: i.kind not in _as_list(a),
-    "has_fact": lambda i, a: not _empty(i.facts.get(a)) or i.facts.get(a) is False,
-    "no_fact": lambda i, a: i.facts.get(a) is None,
-    "fact_true": lambda i, a: _truthy_fact(i.facts.get(a)),
-    "fact_false": lambda i, a: a in i.facts and not _truthy_fact(i.facts.get(a)),
-    "fact_empty": lambda i, a: _empty(i.facts.get(a)),
-    "fact_not_empty": lambda i, a: not _empty(i.facts.get(a)),
+    "has_fact": lambda i, a: i.fact(a) is not None and (not _empty(i.fact(a)) or i.fact(a) is False),
+    "no_fact": lambda i, a: i.fact(a) is None,
+    "fact_true": lambda i, a: i.fact(a) is True,
+    "fact_false": lambda i, a: i.fact(a) is False,
+    "fact_empty": lambda i, a: _empty(i.fact(a)),
+    "fact_not_empty": lambda i, a: not _empty(i.fact(a)),
+    "facts_equal": lambda i, a: i.fact(a[0]) is not None and i.fact(a[0]) == i.fact(a[1]),
     "completed": lambda i, a: i.facts.get(f"completed:{a}") is True,
     "origin_is": lambda i, a: i.origin == a,
+    # Every child (optionally only those a fact created) is in one of these states.
+    "children_in": _children_in,
+    # Every blocker is in one of these states.
+    "blockers_in": lambda i, a: all(b.state in _as_list(a) for b in i.blockers),
 }
 
-CHECK_NAMES = sorted([*_NO_ARG, *_WITH_ARG])
+CHECK_NAMES = sorted([*_NO_ARG, *_OPTIONAL_ARG, *_WITH_ARG])
 
 ModuleCheck = Callable[[dict[str, Any], Any], bool]
 
@@ -114,7 +128,7 @@ def validate_requirements(entries: list[Any], where: str, module_checks: dict[st
 
 def _validate_entry(entry: Any, where: str, module_checks: dict[str, ModuleCheck] | None) -> None:
     if isinstance(entry, str):
-        if entry in _NO_ARG:
+        if entry in _NO_ARG or entry in _OPTIONAL_ARG:
             return
         if entry in _WITH_ARG:
             raise ConfigError(f"{where}: check {entry!r} needs an argument, as {{{entry}: ...}}")
@@ -132,7 +146,9 @@ def _validate_entry(entry: Any, where: str, module_checks: dict[str, ModuleCheck
                 for e in group:
                     _validate_entry(e, where, module_checks)
             return
-        if name in _WITH_ARG:
+        if name == "facts_equal" and not (isinstance(arg, list) and len(arg) == 2):
+            raise ConfigError(f"{where}: facts_equal takes two fact names, as {{facts_equal: [a, b]}}")
+        if name in _WITH_ARG or name in _OPTIONAL_ARG:
             return
         if name in _NO_ARG:
             raise ConfigError(f"{where}: check {name!r} takes no argument")
@@ -156,6 +172,8 @@ def _passes(entry: Any, item: ItemView, module_checks: dict[str, ModuleCheck]) -
     if isinstance(entry, str):
         if entry in _NO_ARG:
             return _NO_ARG[entry](item)
+        if entry in _OPTIONAL_ARG:
+            return _OPTIONAL_ARG[entry](item, None)
         return bool(module_checks[entry](item.as_data(), None))
     (name, arg), = entry.items()
     if name == "not":
@@ -164,6 +182,8 @@ def _passes(entry: Any, item: ItemView, module_checks: dict[str, ModuleCheck]) -
         return any(all(_passes(e, item, module_checks) for e in group) for group in arg)
     if name in _WITH_ARG:
         return _WITH_ARG[name](item, arg)
+    if name in _OPTIONAL_ARG:
+        return _OPTIONAL_ARG[name](item, arg)
     return bool(module_checks[name](item.as_data(), arg))
 
 
@@ -187,15 +207,17 @@ def route(states: dict[str, Any], item: ItemView, from_state: str, module_checks
     return Route(target=None, tried=tried)
 
 
-def distance_to_done(states: dict[str, Any], done_state: str) -> dict[str, int]:
-    """How many transitions each state is from the done state; favours items closest to done."""
+def distance_to_end(states: dict[str, Any]) -> dict[str, int]:
+    """How many transitions each state is from the nearest terminal state; favours items
+    closest to finishing."""
     reverse: dict[str, set[str]] = {s: set() for s in states}
     for name, s in states.items():
         for t in s.next:
             if t in reverse:
                 reverse[t].add(name)
-    dist = {done_state: 0}
-    queue = deque([done_state])
+    ends = [name for name, s in states.items() if s.is_terminal]
+    dist = {name: 0 for name in ends}
+    queue = deque(ends)
     while queue:
         cur = queue.popleft()
         for prev in reverse.get(cur, ()):

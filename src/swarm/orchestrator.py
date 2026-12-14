@@ -1,8 +1,9 @@
 """The orchestrator: one foreground process that serves every registered project.
 
-It picks resting items highest impact first, then closest to done, then oldest; skips
-claimed and stalled items and any with an undone blocker; and runs one transition per
-item, with each model server taking one worker at a time.
+It picks resting items highest impact first, then closest to a terminal state, then
+oldest; skips claimed, stalled and resting items; and runs one transition per item, with
+each model server taking one worker at a time. Waiting (for blockers, children or the
+operator) is part of the state machine, not of the orchestrator.
 """
 
 from __future__ import annotations
@@ -13,13 +14,12 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from swarm.actions import REGISTRY
 from swarm.engine import Transition
 from swarm.items import effective_impact
 from swarm.project import ProjectContext
 from swarm.workers import choose_model
 from swarm.errors import SwarmError
-from swarm.machine import distance_to_done
+from swarm.machine import distance_to_end
 
 if TYPE_CHECKING:
     from swarm.app import Swarm
@@ -118,8 +118,7 @@ class Orchestrator:
                 print(f"swarm: skipping project {p['name']!r}: {e}")
                 continue
             states = project.config.states
-            dist = distance_to_done(states, project.config.done_state)
-            done = project.config.done_state
+            dist = distance_to_end(states)
             for item in self.db.items(p["id"]):
                 if item["claim"] is not None or item["stalled"] or item["id"] in self.running:
                     continue
@@ -127,12 +126,10 @@ class Orchestrator:
                     self.db.stall(item["id"], f"its state {item['state']!r} is no longer in the configuration")
                     continue
                 state = states[item["state"]]
-                if state.is_terminal or state.waits_for_operator:
+                if state.is_terminal:
                     continue
                 rest = item["rest_until"]
                 if (until_idle and rest > 0) or rest > now:
-                    continue
-                if any(b["state"] != done for b in self.db.blockers(item["id"])):
                     continue
                 impact = effective_impact(item) or UNRATED_IMPACT
                 key = (-impact, dist.get(item["state"], 99), item["created_at"], item["id"])
@@ -143,10 +140,9 @@ class Orchestrator:
     def first_servers(self, project: ProjectContext, state: str) -> list[str] | None:
         """The model servers the state's first worker can use, or None if it starts with no worker."""
         step = project.state(state).work()[0]
-        skill_name = step.skill or REGISTRY[step.action or ""].first_skill(step.with_)
-        if not skill_name or skill_name not in project.skills:
+        if not step.skill or step.skill not in project.skills:
             return None
-        model = choose_model(project.config, project.skills[skill_name])
+        model = choose_model(project.config, project.skills[step.skill])
         return model.model.servers if model else None
 
     def dispatch(self, until_idle: bool) -> int:

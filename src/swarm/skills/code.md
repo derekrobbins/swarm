@@ -4,11 +4,6 @@ runner: agent
 tools: [read_files, edit_files, run_commands]
 time_limit: 1800
 working_copy: branch
-inputs: [title, spec, questions, verification, review_notes, merge_conflict, parent.spec]
-result:
-  summary:
-    type: text
-    description: "What you changed, in a few sentences."
 ---
 You implement one item in this working copy. The spec says what to build.
 

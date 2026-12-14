@@ -4,11 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, description, questions]
-result:
-  drafts:
-    type: files
-    description: "Complete contents of each new or changed steering document. Empty if none are deserved."
 ---
 You judge which of an item's settled answers deserve to be written into the project's
 steering documents, and draft them.

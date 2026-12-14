@@ -66,8 +66,8 @@ swarm new myapp                        # create and register a project
 swarm propose myapp "add a dark mode"  # propose work in plain language
 swarm research myapp "which charting library suits us?"
 swarm run                              # start the orchestrator (foreground)
-swarm status                           # items, claims, stalls and questions for you
-swarm answer 12 --option 2             # or: --text "my own answer"
+swarm status                           # items, claims, stalls and what waits for you
+swarm answer 12 --option 2             # answer question item 12, or: --text "my own answer"
 swarm history 7                        # why an item went where it did
 swarm retry 7 | swarm reject 7 | swarm impact 7 5
 ```
@@ -79,15 +79,25 @@ merge it, Swarm marks the item done.
 ## The workflow is configuration
 
 The default state machine lives in [src/swarm/default_config.yaml](src/swarm/default_config.yaml).
-Nothing in Swarm's code knows its states. A state lists the work it waits for (skills,
-or Swarm's own actions `resolve`, `operator`, `wait` and `merge`), the states it may lead
-to in order, and the requirements for entering it, written from a fixed set of named
-checks. Override one state in a project, or replace the whole machine.
+Nothing in Swarm's code knows its states, skills, facts or commands:
 
-Skills are Markdown files with front matter that names the runner (an agent session or one
-model call), model, tools, time limit, the facts the worker sees and the result fields it
-returns. The built-in set is in [src/swarm/skills/](src/swarm/skills/); a file of the same
-name in the central `skills/` directory or a project's `.swarm/skills/` replaces it.
+- **States** list their work: skills, each with the facts its worker `reads` and `writes`,
+  or Swarm's own generic actions (`wait`, `set_facts`, `record_change`, `verify`,
+  `merge_branch`, `publish`, `await_merge`). They also list the states they may lead to,
+  and their requirements, written from a fixed set of named checks.
+- **Facts** are defined once, with their type and description, in the `facts:` table; a
+  worker's result schema is built from the facts its step writes.
+- **Questions are items.** Resolution (judge, blind answer, match, agree or ask you) is
+  ordinary states over them.
+- **Commands** such as `propose`, `research`, `answer` and `reject` are configuration too:
+  each creates an item, sets a fact on an item waiting for you, or moves an item.
+
+Override one state in a project, or replace the whole machine.
+
+Skills are Markdown files holding the instructions for a job and how its worker runs
+(an agent session or one model call, model, tools, time limit, working copy). The
+built-in set is in [src/swarm/skills/](src/swarm/skills/); a file of the same name in the
+central `skills/` directory or a project's `.swarm/skills/` replaces it.
 
 ## Modules
 

@@ -14,7 +14,7 @@ class FakeModel:
 
     def call(self, request: dict[str, Any]) -> dict[str, Any]:
         ctx = request.get("context") or {}
-        self.script.record_call({k: v for k, v in request.items() if k != "schema"})
+        self.script.record_call(request)
         response = self.script.next(ctx.get("skill", ""), ctx.get("item_id"))
         log = f"fake model called for {ctx.get('skill')}"
         if "delay" in response:

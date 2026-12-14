@@ -4,11 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, description, spec, size_reason, questions]
-result:
-  children:
-    type: children
-    description: "The pieces, in an order that respects their blockers."
 ---
 You decompose one item that is too large into child items. Each child is refined again
 on its own, so each needs only a clear title and a description of what it must achieve.

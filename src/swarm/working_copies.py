@@ -102,19 +102,36 @@ class WorkingCopies:
             # A dead implementation worker's half-finished edits are never built on.
             self.vc.delete_branch(self.project.repo_path, self.leaf)
 
-    def commit_and_verify(self, path: Path, skill_name: str, run_id: int) -> None:
-        """Swarm, not the worker, commits the change; then the project's own tests judge it."""
+    def commit(self, path: Path, skill_name: str) -> None:
+        """Swarm, not the worker, commits a branch working copy; a change to the project's
+        configuration is refused as the worker's failure."""
         vc, repo = self.vc, self.project.repo_path
         touched = _protected(vc.uncommitted_paths(str(path)))
         if touched:
             raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
         vc.commit(str(path), f"{item_label(self.item.row, 72)}\n\nSwarm item {self.item.id}, {skill_name}")
-        integ, leaf = self.integration, self.leaf
-        paths = vc.changed_paths(repo, integ, leaf)
-        if _protected(paths):
-            raise WorkerFailure(f"the change touches {', '.join(_protected(paths))}; workers may not change {PROTECTED_DIR}/")
-        self.db.set_fact(self.item.id, "change", {"paths": paths, "diff": vc.diff(repo, integ, leaf)[:MAX_DIFF]}, run_id)
-        self.db.set_fact(self.item.id, "verification", self.verify(path), run_id)
+        touched = _protected(vc.changed_paths(repo, self.integration, self.leaf))
+        if touched:
+            raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
+
+    def change(self) -> dict[str, Any]:
+        """The paths and diff of the item's branch against its integration branch."""
+        vc, repo = self.vc, self.project.repo_path
+        if not vc.branch_exists(repo, self.leaf):
+            raise Stall(f"there is no branch {self.leaf} with a change")
+        paths = vc.changed_paths(repo, self.integration, self.leaf)
+        return {"paths": paths, "diff": vc.diff(repo, self.integration, self.leaf)[:MAX_DIFF]}
+
+    def verify_branch(self) -> dict[str, Any]:
+        """Run the verification command in a fresh copy of the item's branch."""
+        if not self.vc.branch_exists(self.project.repo_path, self.leaf):
+            raise Stall(f"there is no branch {self.leaf} to verify")
+        path = self.prepare("item", [])
+        assert path is not None
+        try:
+            return self.verify(path)
+        finally:
+            self.discard("item", path, False)
 
     def verify(self, path: Path) -> dict[str, Any]:
         config = self.project.config

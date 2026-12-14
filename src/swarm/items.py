@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from swarm.db import Db
-from swarm.machine import ItemView, route
+from swarm.machine import ItemView, Related, route
 from swarm.project import ProjectContext
 
 
@@ -49,8 +49,6 @@ class ItemContext:
 
     def view(self) -> ItemView:
         db, row = self.db, self.row
-        open_qs = db.questions(self.id, "open")
-        done = self.project.config.done_state
         return ItemView(
             id=self.id,
             kind=row["kind"],
@@ -60,11 +58,8 @@ class ItemContext:
             origin=row["origin"],
             depth=row["depth"],
             facts=db.facts(self.id),
-            open_questions=len(open_qs),
-            consequential_questions=sum(1 for q in open_qs if q["consequential"]),
-            settled_questions=len(db.questions(self.id, "settled")),
-            children_done=[c["state"] == done for c in db.children(self.id)],
-            blockers_done=[b["state"] == done for b in db.blockers(self.id)],
+            children=[Related(c["state"], c["via"]) for c in db.children(self.id)],
+            blockers=[Related(b["state"]) for b in db.blockers(self.id)],
         )
 
     def route(self, from_state: str, reason: str) -> str | None:
@@ -90,47 +85,40 @@ class ItemContext:
 
     # Inputs
 
-    def render_inputs(self, names: list[str], extras: dict[str, Any]) -> str:
-        """Only the facts a skill declares, so a small context window is not spent on history."""
+    def render_inputs(self, names: list[str]) -> str:
+        """Only what a step reads, so a small context window is not spent on history."""
         parts: list[str] = []
         for name in names:
-            value = self.input_value(name, extras)
+            value = self.input_value(name)
             if value is None or value == [] or value == "":
                 continue
             text = value if isinstance(value, str) else yaml.safe_dump(value, sort_keys=False, allow_unicode=True).strip()
             parts.append(f"## {name}\n\n{text}")
         return "\n\n".join(parts) if parts else "(no inputs)"
 
-    def input_value(self, name: str, extras: dict[str, Any]) -> Any:
-        if name in extras:
-            return extras[name]
-        if name.startswith("parent."):
-            parent = self.row["parent_id"]
-            return None if parent is None else self._other(parent).input_value(name[len("parent."):], {})
-        if name.startswith("ancestors."):
-            sub = name[len("ancestors."):]
+    def input_value(self, name: str) -> Any:
+        """An item property or fact; `parent.x`, `ancestors.x`, or `<fact>.x` for each child
+        that fact created."""
+        row = self.row
+        head, _, rest = name.partition(".")
+        if rest and head == "parent":
+            return None if row["parent_id"] is None else self._other(row["parent_id"]).input_value(rest)
+        if rest and (head == "ancestors" or head in self.project.config.creating_facts()):
+            related = self.ancestors() if head == "ancestors" else [
+                c["id"] for c in self.db.children(self.id) if c["via"] == head
+            ]
             out = []
-            for ancestor_id in self.ancestors():
-                ancestor = self._other(ancestor_id)
-                value = ancestor.input_value(sub, {})
+            for other_id in related:
+                other = self._other(other_id)
+                value = other.input_value(rest)
                 if value not in (None, "", []):
-                    out.append({"item": ancestor.row["title"] or ancestor.row["request"], sub: value})
+                    out.append({"item": other.row["title"] or other.row["request"], rest: value})
             return out
-        db, row = self.db, self.row
-        match name:
-            case "request" | "title" | "kind":
-                return row[name]
-            case "impact":
-                return effective_impact(row)
-            case "questions":
-                return [{"question": q["text"], "answer": q["answer"]} for q in db.questions(self.id, "settled")]
-            case "open_questions":
-                return [q["text"] for q in db.questions(self.id, "open")]
-            case "findings":
-                return [{"claim": f["claim"], "source": f["source"], "quote": f["quote"]} for f in db.findings(self.id)]
-            case "children":
-                return [{"title": c["title"] or c["request"], "state": c["state"]} for c in db.children(self.id)]
-        return db.facts(self.id).get(name)
+        if name == "impact":
+            return effective_impact(row)
+        if name in ("request", "title", "kind", "state"):
+            return row[name]
+        return self.db.facts(self.id).get(name)
 
     def _other(self, item_id: int) -> ItemContext:
         return ItemContext(self.db, self.project, item_id)

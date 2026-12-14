@@ -4,17 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, kind, description, findings, questions, parent.spec, ancestors.description]
-result:
-  spec:
-    type: text
-    description: "What must be built and how it will be checked."
-  small_enough:
-    type: boolean
-    description: "True if one focused change by one worker can implement it."
-  size_reason:
-    type: text
-    description: "One or two sentences on the size judgment."
 ---
 You write the spec for one item: exactly what must change and how to tell it is done.
 

@@ -40,7 +40,9 @@ def test_a_large_item_becomes_children_that_finish_it_once_the_operator_merges(h
     assert set(items) == {1, 2, 3}
     assert items[2]["parent_id"] == 1 and items[2]["title"] == "Write a"
     assert items[2]["impact"] == 4 and items[3]["impact"] == 4  # children inherit impact
-    assert h.path(2)[0] == "expand"  # children start again at expansion
+    assert h.path(2)[:2] == ["queued", "expand"]  # children wait for their blockers, then start at expansion
+    entered = lambda item, state: next(e["at"] for e in h.history(item)["events"] if e["type"] == "transition" and e["to"] == state)  # noqa: E731
+    assert entered(3, "expand") > entered(2, "done")  # b waited in queued until its blocker a was done
     assert h.path(2)[-1] == "done" and h.path(3)[-1] == "done"
     assert h.history(3)["blockers"] == [2]
     assert h.path(1)[-3:] == ["spec", "children", "merge"]

@@ -4,11 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, kind, description, findings, questions, parent.description]
-result:
-  questions:
-    type: questions
-    description: "Open architectural decisions. Empty if none remain."
 ---
 You grill one item on architecture. Find the large decisions it leaves open about its
 structure, scope, scale, infrastructure and tech stack, and raise each as a question.

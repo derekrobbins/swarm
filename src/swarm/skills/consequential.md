@@ -2,14 +2,6 @@
 description: Judge whether a question must go to the operator.
 runner: model
 time_limit: 120
-inputs: [request, description, question, options, recommended, tradeoffs]
-result:
-  consequential:
-    type: boolean
-    description: "True if only the operator may settle this question."
-  reason:
-    type: text
-    description: "One sentence on why."
 ---
 You judge one question raised about an item of software work: must the operator settle
 it, or may it be settled without them when independent answers agree?

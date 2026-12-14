@@ -125,11 +125,11 @@ class Harness:
     def run(self) -> None:
         self.cli("run", "--until-idle")
 
-    def answer(self, question_id: int, option: int | None = None, text: str | None = None) -> str:
+    def answer(self, item_id: int, option: int | None = None, text: str | None = None) -> str:
         if option is not None:
-            return self.cli("answer", str(question_id), "--option", str(option))
+            return self.cli("answer", str(item_id), "--option", str(option))
         assert text is not None
-        return self.cli("answer", str(question_id), "--text", text)
+        return self.cli("answer", str(item_id), "--text", text)
 
     # Views
 

@@ -101,7 +101,7 @@ def test_rejecting_an_item_stops_it_and_its_unfinished_children(h):
     h.run()
     assert h.item(2)["stalled"]
     out = h.cli("reject", str(parent))
-    assert out.strip() == "Rejected #1, #3, #2"
+    assert out.strip() == "Moved #1, #3, #2 to rejected."
     assert {i["state"] for i in h.items()} == {"rejected"}
     assert not any(i["stalled"] for i in h.items())
     h.run()

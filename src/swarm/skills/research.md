@@ -4,14 +4,6 @@ runner: agent
 tools: [read_files, search_web]
 time_limit: 1200
 working_copy: base
-inputs: [request, kind, unknowns, questions, findings, parent.description]
-result:
-  findings:
-    type: findings
-    description: "What you established, each with its source and an exact quote."
-  questions:
-    type: questions
-    description: "Decisions that must be made before work can continue. Usually none."
 ---
 You research one item. Establish the facts it depends on, from this repository and from
 the web. Nothing may rest on what you remember: every finding needs a source you read

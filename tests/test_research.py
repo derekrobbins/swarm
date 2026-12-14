@@ -73,15 +73,15 @@ def test_research_can_raise_questions_that_are_settled_before_work_continues(h):
             {"result": {"findings": [], "questions": [question("Which API version?", ["v1", "v2"])]}},
             {"result": {"findings": [], "questions": []}},
         ],
-        "consequential": [{"result": {"consequential": True, "reason": "r"}}],
+        "consequential": [{"result": {"consequential": True, "consequential_reason": "r"}}],
     })
     item = h.propose()
     h.run()
-    assert h.path(item) == ["classify", "research", "resolve", "human"]
-    (q,) = h.item(item)["questions"]
+    assert h.path(item) == ["classify", "research", "questions"]
+    (q,) = [i for i in h.items() if i["kind"] == "question"]
     h.answer(q["id"], option=1)
     h.run()
-    assert h.path(item)[4:7] == ["research", "expand", "grill-arch"]
+    assert h.path(item)[3:6] == ["research", "expand", "grill-arch"]
 
 
 def test_unknowns_found_during_expansion_send_the_item_back_to_research(h):

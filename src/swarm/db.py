@@ -1,7 +1,7 @@
 """The Swarm db: the single source of truth for items (ADR 0001).
 
-One central SQLite file holds projects, repositories, items, blockers, facts, questions,
-findings, retained web pages, and the permanent history of worker runs and transitions.
+One central SQLite file holds projects, repositories, items, blockers, facts, findings,
+retained web pages, and the permanent history of worker runs and transitions.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id),
     parent_id INTEGER REFERENCES items(id),
+    via TEXT,
     request TEXT NOT NULL,
     title TEXT,
     kind TEXT,
@@ -62,24 +63,6 @@ CREATE TABLE IF NOT EXISTS facts (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS facts_item ON facts(item_id, name, id);
-CREATE TABLE IF NOT EXISTS questions (
-    id INTEGER PRIMARY KEY,
-    item_id INTEGER NOT NULL REFERENCES items(id),
-    raised_in TEXT NOT NULL,
-    text TEXT NOT NULL,
-    options TEXT NOT NULL,
-    recommended INTEGER NOT NULL,
-    tradeoffs TEXT NOT NULL,
-    consequential INTEGER,
-    consequential_reason TEXT,
-    blind_answers TEXT NOT NULL DEFAULT '[]',
-    status TEXT NOT NULL DEFAULT 'open',
-    answer TEXT,
-    answer_option INTEGER,
-    answered_by TEXT,
-    created_at TEXT NOT NULL,
-    settled_at TEXT
-);
 CREATE TABLE IF NOT EXISTS findings (
     id INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES items(id),
@@ -237,12 +220,13 @@ class Db:
         impact: int | None = None,
         parent_id: int | None = None,
         depth: int = 0,
+        via: str | None = None,
     ) -> int:
         with self.tx() as c:
             iid = c.execute(
-                "INSERT INTO items(project_id, parent_id, request, title, kind, impact, state, depth, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
-                (project_id, parent_id, request, title, kind, impact, state, depth, now()),
+                "INSERT INTO items(project_id, parent_id, via, request, title, kind, impact, state, depth, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (project_id, parent_id, via, request, title, kind, impact, state, depth, now()),
             ).lastrowid
             c.execute(
                 "INSERT INTO transitions(item_id, from_state, to_state, reason, created_at) VALUES (?,?,?,?,?)",
@@ -347,36 +331,6 @@ class Db:
         out = {r["name"]: _load(r["value"]) for r in rows}
         return {k: v for k, v in out.items() if v is not None}
 
-    # Questions
-
-    def add_question(self, item_id: int, raised_in: str, text: str, options: list[str], recommended: int, tradeoffs: str) -> int:
-        return self.x(
-            "INSERT INTO questions(item_id, raised_in, text, options, recommended, tradeoffs, created_at)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (item_id, raised_in, text, json.dumps(options), recommended, tradeoffs, now()),
-        )
-
-    def questions(self, item_id: int, status: str | None = None) -> list[dict[str, Any]]:
-        if status:
-            rows = self.q("SELECT * FROM questions WHERE item_id=? AND status=? ORDER BY id", (item_id, status))
-        else:
-            rows = self.q("SELECT * FROM questions WHERE item_id=? ORDER BY id", (item_id,))
-        return [question_dict(r) for r in rows]
-
-    def question(self, question_id: int) -> dict[str, Any] | None:
-        row = self.one("SELECT * FROM questions WHERE id=?", (question_id,))
-        return question_dict(row) if row else None
-
-    def update_question(self, question_id: int, **values: Any) -> None:
-        for k in ("options", "blind_answers"):
-            if k in values:
-                values[k] = json.dumps(values[k])
-        cols = ", ".join(f"{k}=?" for k in values)
-        self.x(f"UPDATE questions SET {cols} WHERE id=?", (*values.values(), question_id))
-
-    def settle_question(self, question_id: int, answer: str, option: int | None, by: str) -> None:
-        self.update_question(question_id, status="settled", answer=answer, answer_option=option, answered_by=by, settled_at=now())
-
     # Findings and retained pages
 
     def add_finding(self, item_id: int, run_id: int | None, field: str, claim: str, source: str, quote: str, kept: bool, reason: str | None) -> None:
@@ -455,10 +409,3 @@ class Db:
     def set_mirror_id(self, item_id: int, module_type: str, external_id: str) -> None:
         self.x("INSERT OR REPLACE INTO mirrors(item_id, module_type, external_id) VALUES (?,?,?)", (item_id, module_type, external_id))
 
-
-def question_dict(r: sqlite3.Row) -> dict[str, Any]:
-    d = dict(r)
-    d["options"] = json.loads(d["options"])
-    d["blind_answers"] = json.loads(d["blind_answers"])
-    d["consequential"] = None if d["consequential"] is None else bool(d["consequential"])
-    return d

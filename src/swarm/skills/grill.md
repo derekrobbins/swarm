@@ -4,11 +4,6 @@ runner: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base
-inputs: [request, kind, description, findings, questions, parent.description]
-result:
-  questions:
-    type: questions
-    description: "Open questions of behaviour or detail. Empty if none remain."
 ---
 You grill one item on detail, now that its architecture is settled. Find what it still
 leaves for an implementer to guess about behaviour, user interface, how it fits with the

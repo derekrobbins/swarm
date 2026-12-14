@@ -27,44 +27,49 @@ def _calls(h: Harness, skill: str) -> list[dict]:
 CUSTOM_TRIAGE = textwrap.dedent("""\
     ---
     runner: model
-    inputs: [request]
-    result:
-      kind: kind
-      title: title
-      answer: {type: text, description: The answer.}
     ---
-    Triage the request and answer it.
+    Triage the request and reply to it.
     """)
 
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
-    defaults = ["classify", "research", "expand", "grill-arch", "grill", "resolve", "human", "record",
-                "spec", "children", "code", "review", "merge", "done", "rejected"]
+    from swarm.config import builtin_defaults
+
+    defaults = builtin_defaults()
     h.write_project_config({
         "verification": PASS,
-        "kinds": ["question", "chore"],
-        "commands": {"propose": {"state": "inbox"}, "research": {"state": "inbox", "kind": "question"}},
-        "done_state": "answered",
-        "rejected_state": "dropped",
+        "kinds": ["inquiry", "chore"],
+        "facts": {**{f: None for f in defaults["facts"]}, "kind": {"type": "kind"}, "title": {"type": "title"},
+                  "reply": {"type": "text", "description": "The reply."}, "dropped": {"type": "boolean"}},
+        "commands": {**{c: None for c in defaults["commands"]},
+                     "ask": {"help": "ask something", "create": {"state": "inbox"}},
+                     "file": {"help": "file a chore", "create": {"state": "inbox", "kind": "chore"}},
+                     "drop": {"move": {"state": "dropped", "facts": {"dropped": True}}}},
         "states": {
-            **{s: None for s in defaults},
-            "inbox": {"skill": "triage", "next": ["answered", "parked"], "requires": ["no_kind"]},
-            "answered": {"requires": [{"kind_is": "question"}, {"has_fact": "answer"}]},
+            **{s: None for s in defaults["states"]},
+            "inbox": {"skill": "triage", "reads": ["request"], "writes": ["kind", "title", "reply"],
+                      "next": ["answered", "parked"], "requires": ["no_kind"]},
+            "answered": {"requires": [{"kind_is": "inquiry"}, {"has_fact": "reply"}]},
             "parked": {"requires": [{"kind_is": "chore"}]},
-            "dropped": {"requires": ["rejected"]},
+            "dropped": {"requires": [{"fact_true": "dropped"}]},
         },
     })
     h.write_skill(h.project_folder() / ".swarm" / "skills", "triage", CUSTOM_TRIAGE)
-    h.script.write({"triage": [{"result": {"kind": "question", "title": "Q", "answer": "42"}}]})
-    q = h.propose("what is six times seven?")
-    h.script.add(f"triage#{q + 1}", {"result": {"kind": "chore", "title": "C", "answer": "later"}})
-    chore = h.propose("tidy up")
+    h.script.write({"triage": [{"result": {"kind": "inquiry", "title": "Q", "reply": "42"}}]})
+    q = int(h.cli("ask", "app", "what is six times seven?").split("#")[1])
+    h.script.add(f"triage#{q + 1}", {"result": {"kind": "chore", "title": "C", "reply": "later"}})
+    chore = int(h.cli("file", "app", "tidy up").split("#")[1])
+    unwanted = int(h.cli("ask", "app", "never mind").split("#")[1])
+    assert f"Moved #{unwanted} to dropped." in h.cli("drop", str(unwanted))
     h.run()
     assert h.path(q) == ["inbox", "answered"]
     assert h.path(chore) == ["inbox", "parked"]
-    assert h.history(q)["facts"]["answer"] == "42"
-    h.cli("reject", str(chore))
-    assert h.item(chore)["state"] == "dropped"
+    assert h.path(unwanted) == ["inbox", "dropped"]
+    assert h.history(q)["facts"]["reply"] == "42"
+    # A finished item is not moved.
+    assert "Nothing to move." in h.cli("drop", str(chore))
+    # The default machine's commands are gone with it.
+    assert "configures no 'propose' command" in h.cli("propose", "app", "x", expect=1)
 
 
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
@@ -193,15 +198,12 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
         ---
         runner: agent
         tools: [read_files, lookup_ticket]
-        inputs: [request]
-        result:
-          labels: text_list
         ---
         Label the item.
         """)
     h.write_skill(h.project_folder() / ".swarm" / "skills", "label", skill)
-    h.write_project_config({"verification": PASS, "states": {
-        "classify": {"skill": "label", "next": ["urgent", "rejected"]},
+    h.write_project_config({"verification": PASS, "facts": {"labels": {"type": "text_list"}}, "states": {
+        "classify": {"skill": "label", "reads": ["request"], "writes": ["labels"], "next": ["urgent", "rejected"]},
         "urgent": {"requires": [{"tickets.has_label": "urgent"}]},
     }})
     h.script.write({"label": [{"tool_calls": [{"name": "lookup_ticket", "args": {"id": "T-1"}}], "result": {"labels": ["urgent"]}}]})
@@ -213,7 +215,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nrunner: agent\ntools: [teleport]\nresult:\n  x: text\n---\nGo.\n"
+    skill = "---\nrunner: agent\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
@@ -243,7 +245,23 @@ def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
     assert "{env: NAME}" in h.cli("run", "--until-idle", expect=1)
 
 
-def test_waiting_for_the_operator_must_be_a_states_only_step(h):
-    h.write_project_config({"verification": PASS, "states": {"human": {
-        "action": None, "steps": [{"skill": "record"}, {"action": "operator"}]}}})
-    assert "the operator action must be the state's only step" in h.cli("run", "--until-idle", expect=1)
+def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
+    skill = "---\nrunner: model\nresult:\n  x: text\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "belongs to the step that runs the skill" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_every_fact_a_step_writes_or_reads_is_defined_once_in_the_facts_table(h):
+    h.write_project_config({"verification": PASS, "states": {"expand": {"writes": ["description", "sketch"]}}})
+    assert "names fact 'sketch', which is not in the facts table" in h.cli("propose", "app", "x", expect=1)
+    h.write_project_config({"verification": PASS, "states": {"expand": {"reads": ["request", "mood"]}}})
+    assert "reads 'mood', which is neither an item property nor in the facts table" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_a_fact_definition_changes_what_every_worker_writing_it_is_asked_for(h):
+    h.write_project_config({"verification": PASS, "facts": {"title": {"type": "title", "description": "Under 30 characters."}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    schema = _calls(h, "classify")[0]["schema"]
+    assert schema["properties"]["title"]["description"] == "Under 30 characters."

@@ -45,7 +45,7 @@ An item that must be done before another item can be implemented.
 _Avoid_: Dependency, prerequisite
 
 **Question**:
-Something unresolved about an item, raised together with a set of options and a recommended answer. An item can carry several at once; a consequential question is one only the operator may settle.
+Something unresolved about an item, raised together with a set of options and a recommended answer. A question is itself an item, the child of the item it was raised about, and moves through states of its own until it is answered; the item that raised it waits meanwhile. A consequential question is one only the operator may settle.
 _Avoid_: Request for human input, clarification, issue
 
 **Blind answer**:
@@ -53,7 +53,7 @@ An answer to a question from a worker that was shown the question and the codeba
 _Avoid_: Second opinion, vote
 
 **Fact**:
-A piece of information recorded against an item, including a worker's judgment call once it has been made.
+A piece of information recorded against an item, including a worker's judgment call once it has been made. Each fact is defined once, with its type, by the state machine, so the worker that records it and the workers that read it share one definition.
 _Avoid_: Attribute, property, metadata
 
 **Steering document**:
@@ -87,8 +87,12 @@ The mark that work is currently under way on an item. It is separate from the it
 _Avoid_: Lock, in-progress state, assignment
 
 **Skill**:
-A packaged set of instructions that defines the work a state waits for. A skill is never part of a module, and names the tools its worker needs without reference to any particular agent.
+A packaged set of instructions for one kind of job, with how its worker runs. Which facts the worker is shown and which it records are set by the state that runs the skill, not by the skill. A skill is never part of a module, and names the tools its worker needs without reference to any particular agent.
 _Avoid_: Prompt, role, agent definition
+
+**Command**:
+Something the operator does to items through the state machine: creating an item in a state, answering an item that waits for them by recording a fact on it, or moving an item to a state. Commands are defined by the state machine, like its states; only commands about Swarm itself, such as clearing a stalled item, are built in.
+_Avoid_: Action, operation
 
 **Tool**:
 An ability granted to a worker, such as reading files, editing files, running commands or searching the web, named independently of any particular agent.

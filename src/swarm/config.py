@@ -18,13 +18,21 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from swarm.errors import ConfigError
 from swarm.modules.contracts import ALL_TYPES, REQUIRED_TYPES
+from swarm.results import FactDef
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
 
-# Swarm's own actions a step may perform. None is tied to a particular state.
-ACTIONS = ("resolve", "operator", "wait", "merge")
+# Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
+ACTIONS = ("wait", "set_facts", "record_change", "verify", "merge_branch", "publish", "await_merge")
+
+# Commands that act on Swarm itself rather than on the state machine; configuration
+# defines every other command.
+BUILTIN_COMMANDS = ("new", "run", "status", "history", "retry", "impact", "module-test")
+
+# What a step may read besides facts.
+ITEM_PROPERTIES = ("request", "title", "kind", "impact", "state")
 
 
 class _Strict(BaseModel):
@@ -72,29 +80,13 @@ class Limits(_Strict):
     time_limit_grace: float = Field(default=10, ge=0)
 
 
-class Resolution(_Strict):
-    blind_answers: int = Field(default=1, ge=1)
-
-
 class Step(_Strict):
     skill: str | None = None
     action: str | None = None
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
     when: list[Any] = Field(default_factory=list)
-
-
-class FilesFirst(_Strict):
-    """Make the first child carry the parent's drafted files, blocking its siblings."""
-
-    fact: str
-    title: str
-    state: str
-    facts: dict[str, Any] = Field(default_factory=dict)
-
-
-class ChildrenOptions(_Strict):
-    state: str
-    files_first: FilesFirst | None = None
+    reads: list[str] = Field(default_factory=list)  # what the worker is shown
+    writes: list[str] = Field(default_factory=list)  # the facts the worker returns
 
 
 class StateDef(_Strict):
@@ -102,11 +94,12 @@ class StateDef(_Strict):
     skill: str | None = None
     action: str | None = None
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
+    reads: list[str] = Field(default_factory=list)
+    writes: list[str] = Field(default_factory=list)
     next: list[str] = Field(default_factory=list)
     requires: list[Any] = Field(default_factory=list)
     visit_limit: int | None = Field(default=None, ge=1)
     records_origin: bool = False
-    children: ChildrenOptions | None = None
     write_files: list[str] = Field(default_factory=list)
 
     def work(self) -> list[Step]:
@@ -114,22 +107,54 @@ class StateDef(_Strict):
         if self.skill or self.action:
             if self.steps:
                 raise ValueError("give either steps or skill/action, not both")
-            return [Step.model_validate({"skill": self.skill, "action": self.action, "with": self.with_})]
+            return [Step.model_validate({
+                "skill": self.skill, "action": self.action, "with": self.with_, "reads": self.reads, "writes": self.writes,
+            })]
+        if self.reads or self.writes:
+            raise ValueError("reads and writes belong on a step")
         return self.steps
 
     @property
     def is_terminal(self) -> bool:
         return not self.work()
 
-    @property
-    def waits_for_operator(self) -> bool:
-        """Items here rest until the operator answers; the orchestrator never picks them up."""
-        return any(step.action == "operator" for step in self.work())
+
+class CreateEffect(_Strict):
+    """Create an item, from the command's text, in a state."""
+
+    state: str
+    kind: str | None = None
+
+
+class SetEffect(_Strict):
+    """Set a fact on an item in one of `states`, from free text or one of its choices, and wake it."""
+
+    fact: str
+    states: list[str] = Field(min_length=1)
+    choices: str | None = None  # the fact holding the list the operator may choose from
+    shows: list[str] = Field(default_factory=list)  # facts `status` shows for items waiting on this command
+
+
+class MoveEffect(_Strict):
+    """Move an item, and optionally its unfinished descendants, to a state, setting facts."""
+
+    state: str
+    facts: dict[str, Any] = Field(default_factory=dict)
+    descendants: bool = False
 
 
 class CommandDef(_Strict):
-    state: str
-    kind: str | None = None
+    help: str = ""
+    create: CreateEffect | None = None
+    set: SetEffect | None = None
+    move: MoveEffect | None = None
+
+    @property
+    def effect(self) -> CreateEffect | SetEffect | MoveEffect:
+        effects = [e for e in (self.create, self.set, self.move) if e is not None]
+        if len(effects) != 1:
+            raise ValueError("a command does exactly one of create, set or move")
+        return effects[0]
 
 
 class Config(_Strict):
@@ -144,11 +169,9 @@ class Config(_Strict):
     verification: str | None
     worker_environment: list[str]
     limits: Limits
-    resolution: Resolution
     kinds: list[str]
+    facts: dict[str, FactDef]
     commands: dict[str, CommandDef]
-    done_state: str
-    rejected_state: str
     states: dict[str, StateDef]
 
     @field_validator("modules")
@@ -164,6 +187,10 @@ class Config(_Strict):
 
     def visit_limit(self, state: str) -> int:
         return self.states[state].visit_limit or self.limits.visit_limit
+
+    def creating_facts(self) -> dict[str, FactDef]:
+        """The facts whose values become child items."""
+        return {n: f for n, f in self.facts.items() if f.creates is not None}
 
 
 def deep_merge(base: Any, over: Any) -> Any:
@@ -215,8 +242,9 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
         if bad:
             raise ConfigError(f"{project_file}: {', '.join(bad)} may only be set in the central configuration")
         raw = deep_merge(raw, project)
-    # A state set to null is removed, so a configuration can replace the machine.
-    raw["states"] = {k: v for k, v in (raw.get("states") or {}).items() if v is not None}
+    # A state, fact or command set to null is removed, so a configuration can replace the machine.
+    for key in ("states", "facts", "commands"):
+        raw[key] = {k: v for k, v in (raw.get(key) or {}).items() if v is not None}
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:
@@ -243,14 +271,14 @@ def validate_config(config: Config) -> None:
             raise ConfigError(f"skill {skill!r} uses undeclared model {s.model!r}")
 
     states = config.states
-    for role, name in (("done_state", config.done_state), ("rejected_state", config.rejected_state)):
-        if name not in states:
-            raise ConfigError(f"{role} is {name!r}, which is not a state")
+    for name, fact in config.facts.items():
+        fact.check(name)
+        if fact.choices is not None and fact.choices not in config.facts:
+            raise ConfigError(f"fact {name!r} chooses from {fact.choices!r}, which is not a fact")
+        if fact.creates is not None:
+            _check_creates(config, name, fact)
     for command, c in config.commands.items():
-        if c.state not in states:
-            raise ConfigError(f"command {command!r} puts items in {c.state!r}, which is not a state")
-        if c.kind is not None and c.kind not in config.kinds:
-            raise ConfigError(f"command {command!r} sets kind {c.kind!r}, which is not in kinds")
+        _check_command(config, command, c)
     for name, s in states.items():
         where = f"state {name!r}"
         try:
@@ -265,15 +293,95 @@ def validate_config(config: Config) -> None:
                 raise ConfigError(f"{where} leads to unknown state {target!r}")
         if steps and not s.next:
             raise ConfigError(f"{where} has work but leads nowhere")
+        for fact in s.write_files:
+            _check_fact(config, fact, f"{where}: write_files")
         for step in steps:
-            if bool(step.skill) == bool(step.action):
-                raise ConfigError(f"{where}: each step names exactly one skill or action")
-            if step.action and step.action not in ACTIONS:
-                raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
-            if step.action == "operator" and len(steps) > 1:
-                raise ConfigError(f"{where}: the operator action must be the state's only step")
-            validate_requirements(step.when, where=f"{where}, step {step.skill or step.action}")
-        if s.children:
-            for target in [s.children.state] + ([s.children.files_first.state] if s.children.files_first else []):
-                if target not in states:
-                    raise ConfigError(f"{where}: children enter unknown state {target!r}")
+            _check_step(config, where, step)
+
+
+def _check_fact(config: Config, name: str, where: str) -> FactDef:
+    if name not in config.facts:
+        raise ConfigError(f"{where} names fact {name!r}, which is not in the facts table")
+    return config.facts[name]
+
+
+def _check_creates(config: Config, name: str, fact: FactDef) -> None:
+    where = f"fact {name!r}"
+    creates = fact.creates
+    assert creates is not None
+    if creates.state not in config.states:
+        raise ConfigError(f"{where}: created items enter unknown state {creates.state!r}")
+    if creates.kind is not None and creates.kind not in config.kinds:
+        raise ConfigError(f"{where}: created items get kind {creates.kind!r}, which is not in kinds")
+    for target in creates.parts.values():
+        _check_fact(config, target, f"{where}: parts")
+    ff = creates.files_first
+    if ff is not None:
+        if _check_fact(config, ff.fact, f"{where}: files_first").type != "files":
+            raise ConfigError(f"{where}: files_first.fact must be a fact of type files")
+        if ff.state not in config.states:
+            raise ConfigError(f"{where}: files_first enters unknown state {ff.state!r}")
+        for k in ff.facts:
+            _check_fact(config, k, f"{where}: files_first.facts")
+
+
+def _check_command(config: Config, command: str, c: CommandDef) -> None:
+    where = f"command {command!r}"
+    if command in BUILTIN_COMMANDS:
+        raise ConfigError(f"{where} is built in and cannot be configured")
+    try:
+        effect = c.effect
+    except ValueError as e:
+        raise ConfigError(f"{where}: {e}") from e
+    if isinstance(effect, CreateEffect):
+        if effect.state not in config.states:
+            raise ConfigError(f"{where} puts items in {effect.state!r}, which is not a state")
+        if effect.kind is not None and effect.kind not in config.kinds:
+            raise ConfigError(f"{where} sets kind {effect.kind!r}, which is not in kinds")
+    elif isinstance(effect, SetEffect):
+        _check_fact(config, effect.fact, where)
+        for f in ([effect.choices] if effect.choices else []) + effect.shows:
+            _check_fact(config, f, where)
+        for st in effect.states:
+            if st not in config.states:
+                raise ConfigError(f"{where} acts on items in {st!r}, which is not a state")
+    else:
+        if effect.state not in config.states:
+            raise ConfigError(f"{where} moves items to {effect.state!r}, which is not a state")
+        for f in effect.facts:
+            _check_fact(config, f, where)
+
+
+def _check_step(config: Config, where: str, step: Step) -> None:
+    from swarm.machine import validate_requirements
+
+    if bool(step.skill) == bool(step.action):
+        raise ConfigError(f"{where}: each step names exactly one skill or action")
+    validate_requirements(step.when, where=f"{where}, step {step.skill or step.action}")
+    if step.action:
+        if step.action not in ACTIONS:
+            raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
+        if step.reads or step.writes:
+            raise ConfigError(f"{where}: an action takes its facts from `with`, not reads or writes")
+        from swarm.actions import REGISTRY
+
+        REGISTRY[step.action].validate(config, f"{where}, action {step.action}", step.with_)
+        return
+    if not step.writes:
+        raise ConfigError(f"{where}: skill {step.skill!r} must write at least one fact")
+    for name in step.writes:
+        _check_fact(config, name, f"{where}: skill {step.skill!r} writes")
+    for name in step.reads:
+        check_readable(config, name, f"{where}: skill {step.skill!r} reads")
+
+
+def check_readable(config: Config, name: str, where: str) -> None:
+    """A step may read an item property, a fact, `completed:<state>`, and the same of its
+    parent (`parent.x`), its ancestors (`ancestors.x`) or the children a fact created (`<fact>.x`)."""
+    if name in ITEM_PROPERTIES or name in config.facts or name.startswith("completed:"):
+        return
+    head, _, rest = name.partition(".")
+    if rest and (head in ("parent", "ancestors") or head in config.creating_facts()):
+        check_readable(config, rest, where)
+        return
+    raise ConfigError(f"{where} {name!r}, which is neither an item property nor in the facts table")
