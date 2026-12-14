@@ -53,10 +53,10 @@ def test_an_unknown_path_is_not_found(web):
 
 
 def test_an_error_inside_a_handler_is_a_page_and_the_server_keeps_serving(web, monkeypatch):
-    monkeypatch.setattr(Swarm, "status", lambda *a, **k: 1 / 0)
-    page = web.get("/")
+    with monkeypatch.context() as m:
+        m.setattr(Swarm, "status", lambda *a, **k: 1 / 0)
+        page = web.get("/")
     assert page.status == 500 and "Swarm hit an error: ZeroDivisionError" in page.html
-    monkeypatch.undo()
     assert web.get("/").status == 200
 
 
@@ -126,5 +126,7 @@ def test_swarm_run_serves_the_web_ui_until_it_is_stopped(h):
         except subprocess.TimeoutExpired:
             run.kill()
             run.wait()
+        if run.stdout is not None:
+            run.stdout.close()
     with pytest.raises(httpx.ConnectError):
         httpx.get(f"http://127.0.0.1:{port}/")

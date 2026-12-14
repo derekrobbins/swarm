@@ -70,7 +70,7 @@ def item_commands(project: str, entry: dict[str, Any], machine: dict[str, Any], 
                 f'<label><input type="radio" name="option" value="{n}"> {_e(choice)}</label> '
                 for n, choice in enumerate(awaiting["choices"], 1)
             )
-            inner = f'{radios}<input type="text" name="text" value=""> <button>{label}</button>'
+            inner = f'{radios}<textarea name="text" rows="2"></textarea> <button>{label}</button>'
         else:
             inner = f'<textarea name="text" rows="3"></textarea> <button>{label}</button>'
         forms.append(_form(action, next, inner))

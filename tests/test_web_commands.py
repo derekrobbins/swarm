@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from driver import WAITS, Driver, poke_machine
+from driver import Driver, poke_machine
 from swarm.app import Swarm
 
 PASS = f'"{sys.executable}" -c "pass"'
@@ -36,6 +36,8 @@ def test_a_project_is_created_and_an_item_proposed_from_the_pages(h, web):
 def test_a_waiting_question_is_answered_from_the_home_page_by_option(h, web):
     item, q = h.waiting_question()
     form = web.get("/").form(f"/p/app/{q}/command/answer")
+    html = web.get("/").html
+    assert '<textarea name="text"' in html and '<input type="text" name="text"' not in html
     assert form["next"] == "/" and "plain text" in web.get("/").text(f"att-app-{q}")
     assert web.post(f"/p/app/{q}/command/answer", option="2", next="/").status == 200
     assert h.history(q)["facts"]["answer"] == "json"
@@ -108,6 +110,8 @@ def test_a_project_is_removed_only_when_its_name_is_typed_and_no_worker_is_on_it
     assert h.status() == [] and h.project_folder().exists()
 
 def test_removing_a_project_deletes_its_folder_only_when_asked(h, web):
+    assert web.post("/p/app/remove", confirm="ap", delete_folder="yes").status == 400
+    assert h.project_folder().exists() and [p["project"] for p in h.status()] == ["app"]
     web.post("/p/app/remove", confirm="app", delete_folder="yes")
     assert not h.project_folder().exists()
 
@@ -116,10 +120,10 @@ def test_an_error_from_a_command_is_a_500_page_even_when_it_is_a_connection_erro
     def refuse(*args, **kwargs):
         raise ConnectionRefusedError("no route")
 
-    monkeypatch.setattr(Swarm, "command", refuse)
-    page = web.post("/p/app/command/propose", text="x")
+    with monkeypatch.context() as m:
+        m.setattr(Swarm, "command", refuse)
+        page = web.post("/p/app/command/propose", text="x")
     assert page.status == 500 and "ConnectionRefusedError: no route" in page.html
-    monkeypatch.undo()
     assert web.get("/").status == 200
 
 
@@ -142,9 +146,10 @@ def test_a_refusal_renders_the_page_the_form_was_on(h, web):
     assert page.status == 400 and page.text("error") == "say what the item is" and page.has("board")
 
 
-def test_a_next_that_looks_like_markup_is_never_put_in_a_page(h, web):
+def test_after_a_refusal_the_pages_forms_carry_the_servers_own_next(h, web):
     page = web.post("/p/app/command/propose", text="", next='/p/app"><script>x</script>')
-    assert "<script>" not in page.html and page.status == 400
+    assert page.status == 400 and "<script>" not in page.html
+    assert page.form("/p/app/command/propose")["next"] == "/p/app"
 
 
 def test_a_command_on_a_project_or_item_that_is_not_there_is_not_found(h, web):
