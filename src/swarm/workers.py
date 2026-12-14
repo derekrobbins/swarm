@@ -92,7 +92,7 @@ def first_servers(project: ProjectContext, state: str) -> list[str] | None:
     step = project.state(state).work()[0]
     if not step.skill or step.skill not in project.skills:
         return None
-    models = _choose_models(project.config, step, project.skills[step.skill])
+    models = choose_models(project.config, step, project.skills[step.skill])
     return _servers(models) or None
 
 
@@ -115,9 +115,9 @@ class Workers:
         Raises Stall when the workers keep failing or keep returning invalid results."""
         assert step.skill is not None
         config, skill = self.project.config, self.project.skill(step.skill)
-        models = _choose_models(config, step, skill)
+        models = choose_models(config, step, skill)
         if not models:
-            raise Stall(f"no model is configured for skill {skill.name!r}")
+            raise Stall(f"no model is declared to run skill {skill.name!r}")
         settings = config.skills.get(skill.name)
         time_limit = (settings.time_limit if settings else None) or skill.time_limit
         schema = build_schema("-".join(step.writes), {name: config.facts[name] for name in step.writes}, config.kinds, config.facts)
@@ -283,17 +283,20 @@ class Workers:
         return tools, handler
 
 
-def _choose_models(config: Config, step: Step, skill: Skill) -> list[_ModelChoice]:
+def choose_models(config: Config, step: Step, skill: Skill) -> list[_ModelChoice]:
     """The models the step's worker may run on, in order of preference: the step's own list,
-    else the configuration's setting for the skill, else the default model. Thinking comes
-    from the step, then the skill's setting, then the model."""
+    else the configuration's setting for the skill, else the default model, else every
+    declared model in the order declared, so the worker takes whichever has a free server.
+    Thinking comes from the step, then the skill's setting, then the model."""
     settings = config.skills.get(skill.name)
     if step.models:
         names = step.models
     elif settings and settings.model:
         names = [settings.model]
+    elif config.default_model:
+        names = [config.default_model]
     else:
-        names = [config.default_model] if config.default_model else []
+        names = list(config.models)
     thinking = step.thinking or (settings.thinking if settings else None)
     return [_ModelChoice(name=n, model=config.models[n], thinking=thinking or config.models[n].thinking)
             for n in names if n in config.models]

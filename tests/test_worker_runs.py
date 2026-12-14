@@ -170,8 +170,22 @@ def test_swarm_ends_a_worker_that_outlives_its_time_limit(tmp_path):
 def test_no_model_for_a_skill_stalls_the_item(tmp_path):
     s, _ = setup_with_model(tmp_path, GOOD)
     s.bench.project.config.default_model = None
-    with pytest.raises(Stall, match="no model is configured for skill 'judge'"):
+    s.bench.project.config.models = {}
+    with pytest.raises(Stall, match="no model is declared to run skill 'judge'"):
         s.run()
+
+
+def test_without_a_default_model_a_worker_runs_on_whichever_declared_model_is_free(tmp_path):
+    machine = {**MACHINE_WITH_WORK, "default_model": None,
+               "model_servers": {"gpu": {"url": "http://gpu.invalid/v1", "slots": 1},
+                                 "cpu": {"url": "http://cpu.invalid/v1", "slots": 1}},
+               "models": {"m": {"id": "m-1", "servers": ["gpu"], "context_window": 8192},
+                          "n": {"id": "n-1", "servers": ["cpu"], "context_window": 8192}}}
+    s, _ = setup_with_model(tmp_path, GOOD, machine=machine)
+    assert s.shared.pool.try_acquire(["gpu"]) == "gpu"  # the first declared model's server is busy
+    s.run()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("n", "cpu")
 
 
 def test_each_run_gives_its_model_server_back(tmp_path):
