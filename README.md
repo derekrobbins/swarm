@@ -93,11 +93,15 @@ swarm propose myapp "add a dark mode"  # propose work in plain language
 swarm research myapp "which charting library suits us?"
 swarm run                              # start the orchestrator (foreground)
 swarm status                           # items, claims, stalls and what waits for you
-swarm answer 12 --option 2             # answer question item 12, or: --text "my own answer"
-swarm history 7                        # why an item went where it did
-swarm retry 7 | swarm reject 7 | swarm impact 7 5
+swarm answer myapp#12 --option 2       # answer question item 12 of myapp, or: --text "my own answer"
+swarm history myapp#7                  # why an item went where it did
+swarm retry myapp#7 | swarm reject myapp#7 | swarm impact myapp#7 5
 swarm remove myapp                     # unregister a project; add --delete-folder to delete its folder too
 ```
+
+Each project numbers its own items from 1, and you name an item by its project and its
+item number, as `myapp#7`. Inside a project's folder the number alone will do:
+`swarm history 7`.
 
 `swarm remove` deletes the project's items, their history, working copies and worker run
 files, after you type the project's name (or pass `--yes`). It keeps the project's folder
@@ -106,7 +110,7 @@ any mirrored issues as they are. It refuses while a worker is on one of the proj
 
 `swarm run` prints what Swarm does as it happens: each worker run starting and ending, each
 move of an item from one state to another, each stall with its reason, and what you do from
-another terminal (`retry`, `answer`, `impact`). `swarm history <id>` shows the same for one
+another terminal (`retry`, `answer`, `impact`). `swarm history <item>` shows the same for one
 item afterwards, with each worker's full log.
 
 ```text
@@ -120,7 +124,7 @@ item afterwards, with each worker's full log.
 ```
 
 When a top-level item is finished, Swarm opens one pull request for its integration branch
-(or, without Code Hosting, leaves the branch `swarm/<item>` for you to merge). Once you
+(or, without Code Hosting, leaves the branch `swarm/<item number>` for you to merge). Once you
 merge it, Swarm marks the item done.
 
 ## The workflow is configuration
@@ -147,7 +151,7 @@ commands or modules:
   configuration too: each creates an item, sets a fact on an item waiting for you, or
   moves an item.
 - **Constraints and preferences** are checked against the main branch's code and against
-  in-flight work. If written code conflicts, you choose with `swarm rework <id> yes|no`
+  in-flight work. If written code conflicts, you choose with `swarm rework <item> yes|no`
   whether it is reworked. In-flight work that would not follow the constraint waits for
   it to be merged, then is refined again (ADR 0010).
 
@@ -253,7 +257,7 @@ What each failure looks like in `swarm status`:
 | `bwrap: execvp pi: No such file or directory` | Pi is not installed, not on the `PATH` of `swarm run`, or under a home directory that is not exposed. |
 | `/usr/bin/env: 'node': No such file or directory` | Pi started but cannot find Node: Node is not on the `PATH` of `swarm run`, or its directory is not exposed. |
 
-After fixing either, restart `swarm run` and clear the stall with `swarm retry <id>`.
+After fixing either, restart `swarm run` and clear the stall with `swarm retry <item>`.
 
 ## Develop
 

@@ -219,7 +219,8 @@ class Db:
         runs it deleted. Refuses, deleting nothing, while a worker has claimed one of its items."""
         items = "SELECT id FROM items WHERE project_id=?"
         with self.tx() as c:
-            claimed = [f"#{r['id']}" for r in c.execute(f"{items} AND claim IS NOT NULL ORDER BY id", (project_id,))]
+            claimed = [f"#{r['number']}" for r in c.execute(
+                "SELECT number FROM items WHERE project_id=? AND claim IS NOT NULL ORDER BY number", (project_id,))]
             if claimed:
                 raise SwarmError(f"a worker is on {', '.join(claimed)}; stop `swarm run` first (a claim left by"
                                  " a crashed `swarm run` is released when it next starts)")
@@ -465,7 +466,7 @@ class Db:
 
     def _recorded(self, table: str, where: str, params: tuple[Any, ...]) -> list[sqlite3.Row]:
         return self.q(
-            f"SELECT r.*, i.title, i.request, p.name AS project FROM {table} r JOIN items i ON i.id = r.item_id"
+            f"SELECT r.*, i.number AS item_number, i.title, i.request, p.name AS project FROM {table} r JOIN items i ON i.id = r.item_id"
             f" JOIN projects p ON p.id = i.project_id WHERE {where} ORDER BY r.id", params)
 
     def history(self, item_id: int) -> list[dict[str, Any]]:

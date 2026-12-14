@@ -26,7 +26,7 @@ def test_a_removed_project_and_its_items_are_gone(h):
     assert "Removed project app" in h.cli("remove", "app", "--yes")
 
     assert h.status() == []
-    assert "no item" in h.cli("history", str(item), expect=1)
+    assert "no project named 'app'" in h.cli("history", h.ref(item), expect=1)
     assert "no project named 'app'" in h.cli("status", "app", expect=1)
 
 
@@ -107,17 +107,17 @@ def test_removing_a_project_leaves_other_projects_as_they_were(h):
     h.new("app")
     h.propose(project="app")
     h.run()
-    before = h.history(kept)
+    before = h.history(kept, project="other")
 
     h.cli("remove", "app", "--yes", "--delete-folder")
 
     assert [p["project"] for p in h.status()] == ["other"]
-    assert h.history(kept) == before
+    assert h.history(kept, project="other") == before
     assert h.project_folder("other").exists()
     assert set(runs.iterdir()) == other_runs
     h.operator_merges(kept, project="other")
     h.run()
-    assert h.item(kept)["state"] == "done"
+    assert h.item(kept, "other")["state"] == "done"
 
 
 @pytest.mark.parametrize("typed", ["", "ap\n", "no\n"])

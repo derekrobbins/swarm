@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 
@@ -54,3 +55,54 @@ def test_a_db_made_before_item_numbers_is_refused(h):
     conn.close()
     out = h.cli("status", expect=1)
     assert f"{db_file} was made by an older Swarm" in out and "delete it to start afresh" in out
+
+
+# Naming items
+
+
+def test_an_item_is_named_by_its_project_and_number(h):
+    h.new("a")
+    h.new("b")
+    h.propose(project="a")
+    h.propose("other", project="b")
+    assert h.history(1, project="b")["item"] == {"project": "b", "number": 1, "title": None, "request": "other", "state": "classify"}
+    assert "no item a#5" in h.cli("history", "a#5", expect=1)
+    assert "no project named 'c'" in h.cli("history", "c#1", expect=1)
+    assert "item b#1 is not stalled" in h.cli("retry", "b#1", expect=1)
+
+
+def test_a_bare_number_names_an_item_of_the_project_whose_folder_you_are_in(h, monkeypatch):
+    h.new("a")
+    folder = h.new("b")
+    h.propose(project="a")
+    h.propose("other", project="b")
+    (folder / "src").mkdir()
+    monkeypatch.chdir(folder / "src")
+    for ref in ("1", "#1"):
+        assert json.loads(h.cli("history", ref, "--json"))["item"]["request"] == "other"
+
+
+def test_a_bare_number_outside_every_project_folder_says_how_to_name_the_item(h, monkeypatch):
+    h.new("a")
+    h.propose(project="a")
+    monkeypatch.chdir(h.tmp)
+    assert "name the item as <project>#<number>; '1' only names" in h.cli("history", "1", expect=1)
+
+
+@pytest.mark.parametrize("ref", ["a#", "a#x", "a#0", "a#-1", "#"])
+def test_a_malformed_reference_is_refused(h, ref):
+    h.new("a")
+    assert f"{ref!r} is not an item" in h.cli("history", ref, expect=1)
+
+
+def test_status_shows_numbers_and_a_reply_names_the_project(h):
+    h.new("a")
+    h.propose(project="a")
+    (item,) = h.items("a")
+    assert item["number"] == 1 and "id" not in item and item["parent_number"] is None
+    assert "  #1 [classify]" in h.cli("status")
+    assert "Created item a#2" in h.cli("propose", "a", "another")
+
+
+def test_a_project_name_of_only_digits_is_refused(h):
+    assert "a project name may not be only digits" in h.cli("new", "42", expect=1)

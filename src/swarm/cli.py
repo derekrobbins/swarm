@@ -10,7 +10,11 @@ from typing import Any
 from swarm.app import Swarm
 from swarm.config import BUILTIN_COMMANDS, CommandDef, load_config
 from swarm.errors import SwarmError
+from swarm.items import item_ref
 from swarm.paths import default_paths
+
+
+ITEM_HELP = "<project>#<number>, or just the number inside the project's folder"
 
 
 def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
@@ -40,7 +44,7 @@ def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
             s.add_argument("target", metavar="project")
             s.add_argument("text")
         else:
-            s.add_argument("target", metavar="item")
+            s.add_argument("target", metavar="item", help=ITEM_HELP)
         if c.set is not None:
             s.add_argument("value", nargs="?", help="yes or no, when the answer is yes or no")
             g = s.add_mutually_exclusive_group()
@@ -55,14 +59,14 @@ def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("history", help="show an item's facts, worker runs and transitions")
-    s.add_argument("item", type=int)
+    s.add_argument("item", help=ITEM_HELP)
     s.add_argument("--json", action="store_true")
 
     s = sub.add_parser("retry", help="clear a stalled item so it is tried again")
-    s.add_argument("item", type=int)
+    s.add_argument("item", help=ITEM_HELP)
 
     s = sub.add_parser("impact", help="override an item's impact")
-    s.add_argument("item", type=int)
+    s.add_argument("item", help=ITEM_HELP)
     s.add_argument("impact", type=int)
 
     s = sub.add_parser("module-test", help="run a module's own tests and the contract suites for its types")
@@ -85,10 +89,10 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
             marks.extend(i["marks"])
             if i["stalled"]:
                 marks.append(f"STALLED: {i['stalled_reason']}")
-            indent = "    " if i["parent_id"] else "  "
+            indent = "    " if i["parent_number"] else "  "
             impact = i["impact"] if i["impact"] is not None else "-"
             kind = i["kind"] or "-"
-            print(f"{indent}#{i['id']} [{i['state']}] {i['title']}  ({kind}, impact {impact})" + (f"  {'; '.join(marks)}" if marks else ""))
+            print(f"{indent}#{i['number']} [{i['state']}] {i['title']}  ({kind}, impact {impact})" + (f"  {'; '.join(marks)}" if marks else ""))
             awaiting = i["awaiting"]
             if awaiting:
                 print(f"{indent}  ? waiting for you: {i['request']}")
@@ -97,12 +101,12 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
                 for fact, value in awaiting["shows"].items():
                     print(f"{indent}    {fact}: {value}")
                 how = "yes | no" if awaiting["yes_no"] else ("--option N | --text \"...\"" if awaiting["choices"] else "--text \"...\"")
-                print(f"{indent}    reply with: swarm {awaiting['command']} {i['id']} {how}")
+                print(f"{indent}    reply with: swarm {awaiting['command']} {item_ref(p['project'], i['number'])} {how}")
 
 
 def _print_history(h: dict[str, Any]) -> None:
     item = h["item"]
-    print(f"#{item['id']} [{item['state']}] {item['title'] or item['request']}")
+    print(f"{item_ref(item['project'], item['number'])} [{item['state']}] {item['title'] or item['request']}")
     for e in h["events"]:
         if e["type"] == "transition":
             print(f"  {e['at']}  {e['from'] or '-'} -> {e['to']}  ({e['detail']})")
@@ -178,11 +182,9 @@ def main(argv: list[str] | None = None) -> int:
                 h = swarm.history(args.item)
                 print(json.dumps(h, indent=1, default=str)) if args.json else _print_history(h)
             case "retry":
-                swarm.retry(args.item)
-                print(f"Item #{args.item} will be tried again.")
+                print(f"Item {swarm.retry(args.item)} will be tried again.")
             case "impact":
-                swarm.set_impact(args.item, args.impact)
-                print(f"Item #{args.item} now has impact {args.impact}.")
+                print(f"Item {swarm.set_impact(args.item, args.impact)} now has impact {args.impact}.")
     except SwarmError as e:
         print(f"swarm: {e}", file=sys.stderr)
         return 1
@@ -196,11 +198,11 @@ def main(argv: list[str] | None = None) -> int:
 
 def _print_command(r: dict[str, Any]) -> None:
     if "created" in r:
-        print(f"Created item #{r['created']}")
+        print(f"Created item {r['created']}")
     elif "set" in r:
         print(f"Set {r['set']} on item #{r['item']}.")
     elif r["moved"]:
-        print(f"Moved {', '.join(f'#{i}' for i in r['moved'])} to {r['state']}.")
+        print(f"Moved {', '.join(r['moved'])} to {r['state']}.")
     else:
         print("Nothing to move.")
 

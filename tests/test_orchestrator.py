@@ -47,7 +47,7 @@ def test_the_operators_impact_wins_over_the_workers(h):
     h.script.write(LEAF)
     a = h.propose("a")
     b = h.propose("b")
-    h.cli("impact", str(b), "5")
+    h.cli("impact", h.ref(b), "5")
     h.run()
     assert h.item(b)["impact"] == 5 and h.item(a)["impact"] == 3
     assert _first_run(h, b, "expand") < _first_run(h, a, "expand")
@@ -100,8 +100,8 @@ def test_rejecting_an_item_stops_it_and_its_unfinished_children(h):
     parent = h.propose()
     h.run()
     assert h.item(2)["stalled"]
-    out = h.cli("reject", str(parent))
-    assert out.strip() == "Moved #1, #3, #2 to rejected."
+    out = h.cli("reject", h.ref(parent))
+    assert out.strip() == "Moved app#1, app#3, app#2 to rejected."
     assert {i["state"] for i in h.items()} == {"rejected"}
     assert not any(i["stalled"] for i in h.items())
     h.run()
@@ -129,14 +129,14 @@ def test_one_orchestrator_serves_every_registered_project(h):
 
 def test_unknown_items_and_projects_are_reported(h):
     assert "no project named 'nope'" in h.cli("propose", "nope", "x", expect=1)
-    assert "no item 99" in h.cli("retry", "99", expect=1)
-    assert "is not stalled" in h.cli("retry", str(h.propose()), expect=1)
+    assert "no item app#99" in h.cli("retry", "app#99", expect=1)
+    assert "is not stalled" in h.cli("retry", h.ref(h.propose()), expect=1)
 
 
 def test_an_item_with_no_impact_does_not_jump_ahead_of_important_work(h):
     h.script.write(LEAF)
     important = h.propose("important")
-    h.cli("impact", str(important), "5")
+    h.cli("impact", h.ref(important), "5")
     question = h.research("which library?")
     h.run()
     assert _first_run(h, important, "classify") < _first_run(h, question, "expand")

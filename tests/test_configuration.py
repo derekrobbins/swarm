@@ -59,14 +59,14 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
     h.script.add(f"triage#{q + 1}", {"result": {"kind": "chore", "title": "C", "reply": "later"}})
     chore = int(h.cli("file", "app", "tidy up").split("#")[1])
     unwanted = int(h.cli("ask", "app", "never mind").split("#")[1])
-    assert f"Moved #{unwanted} to dropped." in h.cli("drop", str(unwanted))
+    assert f"Moved app#{unwanted} to dropped." in h.cli("drop", h.ref(unwanted))
     h.run()
     assert h.path(q) == ["inbox", "answered"]
     assert h.path(chore) == ["inbox", "parked"]
     assert h.path(unwanted) == ["inbox", "dropped"]
     assert h.history(q)["facts"]["reply"] == "42"
     # A finished item is not moved.
-    assert "Nothing to move." in h.cli("drop", str(chore))
+    assert "Nothing to move." in h.cli("drop", h.ref(chore))
     # The default machine's commands are gone with it.
     assert "configures no 'propose' command" in h.cli("propose", "app", "x", expect=1)
 

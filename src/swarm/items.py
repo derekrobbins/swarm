@@ -20,6 +20,11 @@ def effective_impact(row: Any) -> int | None:
     return row["impact_override"] or row["impact"]
 
 
+def item_ref(project: str, number: int) -> str:
+    """How the operator names an item: its project and its item number, as `app#3`."""
+    return f"{project}#{number}"
+
+
 def item_label(row: Any, width: int = 80) -> str:
     """The item's title, or the first line of its request when it has none yet."""
     return (row["title"] or row["request"]).splitlines()[0][:width]

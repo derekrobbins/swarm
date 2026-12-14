@@ -132,7 +132,7 @@ def test_a_failed_worker_is_retried_then_the_item_stalls_and_retry_clears_it(h):
     h.run()  # a stalled item is not picked up
     assert len(h.runs(item, "expand")) == 2
 
-    h.cli("retry", str(item))
+    h.cli("retry", h.ref(item))
     assert not h.item(item)["stalled"]
     h.run()
     assert h.item(item)["state"] == "merge"
@@ -175,7 +175,7 @@ def test_an_endless_loop_stalls_at_the_visit_limit_and_retry_lets_it_continue(h)
     status = h.item(item)
     assert status["stalled"] and status["stalled_reason"] == "visit limit reached: entered 'code' 2 times"
     assert status["state"] == "review"
-    h.cli("retry", str(item))
+    h.cli("retry", h.ref(item))
     h.run()
     assert h.item(item)["state"] == "merge"
 
