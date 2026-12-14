@@ -69,6 +69,6 @@ class ProjectContext:
         if sandbox is None:
             return []
         # The project's own repository is read-only: a worker that could write its hooks or
-        # refs would act through Swarm's own git commands.
+        # refs would act through Swarm's own version control commands.
         read_only = list(dict.fromkeys([str(working_copy / PROTECTED_DIR), self.repository_path, str(self.folder / PROTECTED_DIR)]))
         return list(sandbox.command_prefix(str(working_copy), writable, read_only))

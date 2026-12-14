@@ -49,8 +49,9 @@ login such as `{login: gh}`.
 
 Workers and the verification command never see your credentials: they start with only
 `PATH`, `HOME`, the locale and the temporary directory from your environment. Name any other
-variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, agent workers run
-inside bubblewrap; if it is configured but missing, `swarm run` refuses to start.
+variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, the default
+configuration runs agent workers inside bubblewrap; if a Sandbox is configured but missing,
+`swarm run` refuses to start.
 
 Each project has `.swarm/config.yaml`, which overrides the central file key by key. At the
 least, set the command that proves a change works:
@@ -78,8 +79,9 @@ merge it, Swarm marks the item done.
 
 ## The workflow is configuration
 
-The default state machine lives in [src/swarm/default_config.yaml](src/swarm/default_config.yaml).
-Nothing in Swarm's code knows its states, skills, facts or commands:
+The default state machine lives in [src/swarm_defaults/config.yaml](src/swarm_defaults/config.yaml),
+beside Swarm's code, not in it. Nothing in Swarm's code knows its states, skills, facts,
+commands or modules:
 
 - **States** list their work: skills, each with the facts its worker `reads` and `writes`,
   or Swarm's own generic actions (`wait`, `set_facts`, `record_change`, `verify`,
@@ -100,18 +102,41 @@ Nothing in Swarm's code knows its states, skills, facts or commands:
 Override one state in a project, or replace the whole machine.
 
 Skills are Markdown files holding the instructions for a job and how its worker runs
-(an agent session or one model call, model, tools, time limit, working copy). The
-built-in set is in [src/swarm/skills/](src/swarm/skills/); a file of the same name in the
-central `skills/` directory or a project's `.swarm/skills/` replaces it.
+(an agent session or one model call, model, tools, time limit, working copy). They are
+found in the directories `skill_sources` lists, and nowhere else. By default those are the
+default set in [src/swarm_defaults/skills/](src/swarm_defaults/skills/), then the central
+`skills/` directory, then a project's `.swarm/skills/`; a later file of the same name
+replaces an earlier one:
+
+```yaml
+skill_sources:
+  - "{defaults}/skills"          # leave this out to use none of the default skills
+  - "{config_dir}/skills"
+  - "{project}/.swarm/skills"
+```
+
+`{defaults}` is the directory holding the default configuration, `{config_dir}` the one
+holding the central configuration, and `{project}` the project's folder. A configuration
+file may also say what differs on one platform, under `platforms: {linux: {...}}`.
+
+The default set as a whole (configuration, skills and modules) is one directory. Set
+`SWARM_DEFAULTS` to another directory holding a `config.yaml` to start from your own.
 
 ## Modules
 
 Every external dependency is a module behind a module type: Version Control (git), Agent
 (Pi), Model (any OpenAI-compatible server), Web Search (SearXNG), and optionally Code
 Hosting, Issue Tracking and Project Management (GitHub) and Sandbox (bubblewrap, Linux).
-A module is a directory with a `module.yaml` manifest; the built-in ones in
-[src/swarm/modules/builtin/](src/swarm/modules/builtin/) are written the same way as yours.
-Add your own with `module_sources` in the central configuration, and check it with:
+A module is a directory with a `module.yaml` manifest; the default ones in
+[src/swarm_defaults/modules/](src/swarm_defaults/modules/) are written the same way as
+yours. Modules are found only in the directories `module_sources` lists in the central
+configuration, so add yours after the default set:
+
+```yaml
+module_sources: ["{defaults}/modules", ~/swarm-modules]
+```
+
+Check a module with:
 
 ```sh
 swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides

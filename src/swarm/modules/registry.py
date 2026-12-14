@@ -1,4 +1,4 @@
-"""The modules a project uses, loaded from the central configuration's sources and profiles."""
+"""The modules a project uses, loaded from the configuration's module sources and profiles."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from swarm.modules.manifest import ToolSpec
 class ModuleLibrary:
     """Every available module, and one instance per (module, profile), shared by all projects."""
 
-    def __init__(self, sources: list[str]):
-        self._dirs = discover([Path(s).expanduser() for s in sources])
+    def __init__(self, sources: list[Path]):
+        self._dirs = discover(sources)
         self._instances: dict[tuple[str, str], Any] = {}
         self._lock = threading.Lock()
 

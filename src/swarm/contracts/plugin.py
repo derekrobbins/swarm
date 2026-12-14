@@ -2,7 +2,8 @@
 
 Each suite in this package declares MODULE_TYPE and uses the `subject` fixture. The suite
 runs once for every module under test that provides that type: the module given with
---swarm-module, or, when none is given, every built-in module and every fake module.
+--swarm-module, or, when none is given, every module the default configuration's
+module sources hold and every fake module.
 
 A module whose environment needs arranging (a stand-in server, a recorded event stream)
 puts `contract.py` in its tests directory with:
@@ -22,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from swarm.config import default_configuration, source_dirs
 from swarm.modules.loader import ModuleDir, discover, load_module, module_dir
 
 FAKES_DIR = Path(__file__).resolve().parents[1] / "testing" / "modules"
@@ -70,7 +72,7 @@ def modules_under_test(config: pytest.Config) -> list[ModuleDir]:
     if given:
         return [module_dir(Path(p)) for p in given]
     if not _ALL:
-        _ALL.extend(discover([FAKES_DIR]).values())
+        _ALL.extend(discover([*source_dirs(default_configuration()["module_sources"]), FAKES_DIR]).values())
     return _ALL
 
 

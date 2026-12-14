@@ -10,8 +10,8 @@ from pathlib import Path
 import yaml
 
 from harness import FAKES_DIR
+from swarm.config import defaults_dir
 
-BUILTIN = Path(__file__).resolve().parents[1] / "src" / "swarm" / "modules" / "builtin"
 
 
 def _module_test(path: Path) -> subprocess.CompletedProcess[str]:
@@ -19,8 +19,8 @@ def _module_test(path: Path) -> subprocess.CompletedProcess[str]:
                           capture_output=True, text=True, timeout=300)
 
 
-def test_a_built_in_module_passes_its_contract_suite_and_its_own_tests():
-    proc = _module_test(BUILTIN / "searxng")
+def test_a_default_module_passes_its_contract_suite_and_its_own_tests():
+    proc = _module_test(defaults_dir() / "modules" / "searxng")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "passed" in proc.stdout
 

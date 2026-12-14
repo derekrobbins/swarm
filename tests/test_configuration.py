@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from harness import LEAF, Harness
+from swarm.config import default_configuration, defaults_dir
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -33,9 +34,7 @@ CUSTOM_TRIAGE = textwrap.dedent("""\
 
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
-    from swarm.config import builtin_defaults
-
-    defaults = builtin_defaults()
+    defaults = default_configuration()
     h.write_project_config({
         "verification": PASS,
         "kinds": ["inquiry", "chore"],
@@ -73,7 +72,7 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
 
 
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
-    strict = (Path(__file__).parents[1] / "src" / "swarm" / "skills" / "review.md").read_text()
+    strict = (defaults_dir() / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
     h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
     h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
@@ -96,13 +95,13 @@ def test_a_configuration_change_takes_effect_when_saved_without_merging_anything
 
 
 def test_skills_are_overridden_centrally_and_then_per_project(h):
-    builtin = (Path(__file__).parents[1] / "src" / "swarm" / "skills" / "classify.md").read_text()
-    h.write_skill(h.home / "config" / "skills", "classify", builtin.replace("You classify", "CENTRAL classify"))
+    shipped = (defaults_dir() / "skills" / "classify.md").read_text()
+    h.write_skill(h.home / "config" / "skills", "classify", shipped.replace("You classify", "CENTRAL classify"))
     h.script.write(LEAF)
     h.propose("a")
     h.run()
     assert _calls(h, "classify")[0]["instructions"].startswith("CENTRAL")
-    h.write_skill(h.project_folder() / ".swarm" / "skills", "classify", builtin.replace("You classify", "PROJECT classify"))
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "classify", shipped.replace("You classify", "PROJECT classify"))
     h.propose("b")
     h.run()
     assert _calls(h, "classify")[1]["instructions"].startswith("PROJECT")
@@ -138,7 +137,7 @@ def test_a_model_servers_key_comes_from_where_the_configuration_names_and_never_
 
 def test_a_module_secret_must_name_its_source(h, tmp_path):
     mod = _module(tmp_path, "keyed-search", provides="web_search", settings={"token": {"type": "secret"}})
-    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)],
                     modules={"web_search": {"module": "keyed-search"}},
                     profiles={"keyed-search": {"default": {"token": "plain-text"}}})
     assert "never the value itself" in h.cli("run", "--until-idle", expect=1)
@@ -164,7 +163,7 @@ def test_a_project_cannot_add_module_sources_or_profiles(h):
 
 def test_a_module_with_a_mismatched_contract_is_refused_at_startup(h, tmp_path):
     mod = _module(tmp_path, "old-search", provides="web_search", contract=7)
-    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)],
                     modules={"web_search": {"module": "old-search"}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "implements web_search contract 7, but this Swarm speaks contract 1" in out
@@ -172,7 +171,7 @@ def test_a_module_with_a_mismatched_contract_is_refused_at_startup(h, tmp_path):
 
 def test_missing_packages_are_reported_not_installed(h, tmp_path):
     mod = _module(tmp_path, "needy-search", provides="web_search", requires=["surely_not_installed_pkg"])
-    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)],
                     modules={"web_search": {"module": "needy-search"}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "needs packages that are not installed: surely_not_installed_pkg" in out
@@ -193,7 +192,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
             def create(settings): return Tickets(settings)
             """),
     )
-    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)], modules={"web_search": {"module": "tickets"}})
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"web_search": {"module": "tickets"}})
     skill = textwrap.dedent("""\
         ---
         runs_on: agent

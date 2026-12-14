@@ -19,10 +19,6 @@ class Paths:
         return self.config_dir / "config.yaml"
 
     @property
-    def skills_dir(self) -> Path:
-        return self.config_dir / "skills"
-
-    @property
     def db_file(self) -> Path:
         return self.data_dir / "swarm.db"
 

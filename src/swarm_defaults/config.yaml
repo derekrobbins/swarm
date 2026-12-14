@@ -1,9 +1,10 @@
-# Swarm's built-in configuration. The central configuration overrides it key by key,
+# Swarm's default configuration. The central configuration overrides it key by key,
 # and a project's .swarm/config.yaml overrides that. Mappings merge (so the state machine
 # merges per state); lists are replaced whole.
 #
-# Nothing below is built into Swarm's code: the states, their order, the kinds and the
-# commands' entry states are all ordinary configuration that can be changed or replaced.
+# Nothing below is built into Swarm's code: the states, their order, the kinds, the
+# commands' entry states, and where skills and modules are found are all ordinary
+# configuration that can be changed or replaced.
 
 projects_dir: ~/projects
 
@@ -11,7 +12,22 @@ model_servers: {}
 models: {}
 default_model: null
 
-module_sources: []
+# Where skills and modules are found: a list of directories. Swarm looks nowhere else, so a
+# configuration that gives its own list keeps the default set only by naming it again.
+# {defaults} is the directory holding this file, {config_dir} the directory holding the
+# central configuration, and {project} a project's folder.
+#
+# Skills: a later directory's file replaces an earlier one's of the same name; a directory
+# that does not exist is skipped.
+skill_sources:
+  - "{defaults}/skills"
+  - "{config_dir}/skills"
+  - "{project}/.swarm/skills"
+
+# Modules: each directory is one module or holds modules. Central configuration only.
+module_sources:
+  - "{defaults}/modules"
+
 profiles: {}
 
 modules:
@@ -358,3 +374,10 @@ states:
 
   answered:
     requires: [{has_fact: answer}]
+
+# What differs on one platform, merged over the rest of this file there. A name matches
+# the platform it starts: linux, darwin, win32. Any configuration file may have this key.
+platforms:
+  linux:
+    modules:
+      sandbox: {module: bubblewrap}   # agent workers run confined wherever a Sandbox exists

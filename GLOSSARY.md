@@ -169,7 +169,7 @@ A capability Swarm relies on, such as Version Control or Agent. Some module type
 _Avoid_: Plugin type, interface, service
 
 **Module**:
-A deterministic integration with existing software that provides one or more module types, such as Git for Version Control. Every module, built-in or shared, is packaged in the same standard format. A module may also supply checks and tools, but never skills.
+A deterministic integration with existing software that provides one or more module types, such as Git for Version Control. Every module, whether it comes with Swarm or is shared, is packaged in the same standard format. A module may also supply checks and tools, but never skills.
 _Avoid_: Plugin, implementation, adapter, driver
 
 **Profile**:

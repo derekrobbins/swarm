@@ -1,13 +1,18 @@
-"""Configuration: built-in defaults, the central file, and each project's .swarm/config.yaml.
+"""Configuration: the default configuration, the central file, and each project's .swarm/config.yaml.
 
 Each layer overrides the one before it key by key: mappings merge, lists are replaced
 whole, so the state machine merges per state. A project may not add module sources,
 profiles, model servers or models (ADR 0007).
+
+The default configuration is not part of Swarm's code. It is a file in a directory beside
+Swarm (see `defaults_dir`), and it names where skills and modules are found, so Swarm
+itself holds no particular state, skill or module.
 """
 
 from __future__ import annotations
 
 import copy
+import os
 import sys
 from importlib import resources
 from pathlib import Path
@@ -22,6 +27,8 @@ from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
+CONFIG_NAME = "config.yaml"
+DEFAULTS_ENV = "SWARM_DEFAULTS"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
 
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
@@ -165,6 +172,7 @@ class Config(_Strict):
     model_servers: dict[str, ModelServer]
     models: dict[str, ModelDecl]
     default_model: str | None
+    skill_sources: list[str]
     module_sources: list[str]
     profiles: dict[str, dict[str, dict[str, Any]]]
     modules: dict[str, ModuleChoice | None]
@@ -219,12 +227,47 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def builtin_defaults() -> dict[str, Any]:
-    text = resources.files("swarm").joinpath("default_config.yaml").read_text(encoding="utf-8")
-    data = yaml.safe_load(text)
-    if sys.platform.startswith("linux"):
-        data["modules"]["sandbox"] = {"module": "bubblewrap"}
+def defaults_dir() -> Path:
+    """The directory holding the default configuration and whatever it names: the set that
+    ships beside Swarm, or the directory $SWARM_DEFAULTS names."""
+    given = os.environ.get(DEFAULTS_ENV)
+    if given:
+        return Path(given).expanduser()
+    return Path(str(resources.files("swarm_defaults")))
+
+
+def _layer(path: Path) -> dict[str, Any]:
+    """One configuration file, with what it says for this platform merged over the rest of it."""
+    data = _read_yaml(path)
+    platforms = data.pop("platforms", None) or {}
+    if not isinstance(platforms, dict):
+        raise ConfigError(f"{path}: platforms must be a mapping from a platform's name to its settings")
+    for name, settings in platforms.items():
+        if sys.platform.startswith(str(name)):
+            data = deep_merge(data, settings or {})
     return data
+
+
+def default_configuration() -> dict[str, Any]:
+    path = defaults_dir() / CONFIG_NAME
+    if not path.is_file():
+        raise ConfigError(f"no default configuration at {path}")
+    return _layer(path)
+
+
+def source_dirs(sources: list[str], config_dir: Path | None = None, project: Path | None = None) -> list[Path]:
+    """The directories a list of sources names. A source may start from a place named in
+    braces: {defaults}, and where they exist for it, {config_dir} and {project}."""
+    places = {"defaults": defaults_dir(), "config_dir": config_dir, "project": project}
+    known = {name: str(path) for name, path in places.items() if path is not None}
+    dirs: list[Path] = []
+    for source in sources:
+        try:
+            dirs.append(Path(source.format_map(known)).expanduser())
+        except (KeyError, IndexError, ValueError) as e:
+            names = ", ".join("{" + name + "}" for name in known)
+            raise ConfigError(f"source {source!r} names a place Swarm does not know here; it may name {names}") from e
+    return dirs
 
 
 def project_config_dir(project_folder: Path) -> Path:
@@ -232,7 +275,7 @@ def project_config_dir(project_folder: Path) -> Path:
 
 
 def raw_central(central_file: Path) -> dict[str, Any]:
-    return deep_merge(builtin_defaults(), _read_yaml(central_file))
+    return deep_merge(default_configuration(), _layer(central_file))
 
 
 def load_config(central_file: Path, project_folder: Path | None = None) -> Config:
@@ -240,7 +283,7 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
     raw = raw_central(central_file)
     if project_folder is not None:
         project_file = project_config_dir(project_folder) / PROJECT_CONFIG_NAME
-        project = _read_yaml(project_file)
+        project = _layer(project_file)
         bad = [k for k in CENTRAL_ONLY_KEYS if k in project]
         if bad:
             raise ConfigError(f"{project_file}: {', '.join(bad)} may only be set in the central configuration")

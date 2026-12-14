@@ -16,15 +16,14 @@ What a worker is shown and what it returns are not part of the skill: the step t
 it names the facts it `reads` and `writes`, and the state machine's facts table defines
 each fact once.
 
-Skills are taken from Swarm's built-in set, then the central skills directory, then the
-project's .swarm/skills directory; a later file of the same name replaces an earlier one.
-Skills are never part of a module.
+Skills are taken from the directories the configuration's `skill_sources` names, in order;
+a later file of the same name replaces an earlier one. Swarm's own code holds no skills,
+and skills are never part of a module.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from importlib import resources
 from pathlib import Path
 from typing import Literal
 
@@ -98,10 +97,6 @@ def parse_skill(path: Path) -> Skill:
         model=fm.model,
         thinking=fm.thinking,
     )
-
-
-def builtin_skills_dir() -> Path:
-    return Path(str(resources.files("swarm").joinpath("skills")))
 
 
 def load_skills(dirs: list[Path]) -> dict[str, Skill]:

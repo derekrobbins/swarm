@@ -56,7 +56,7 @@ class Harness:
             "model_servers": {"gpu": {"url": "http://model.invalid/v1"}},
             "models": {"m": {"id": "fake-model", "servers": ["gpu"], "context_window": 8192}},
             "default_model": "m",
-            "module_sources": [str(FAKES_DIR)],
+            "module_sources": ["{defaults}/modules", str(FAKES_DIR)],
             "profiles": {
                 "fake-agent": {"default": {"script": str(self.script.dir)}},
                 "fake-model": {"default": {"script": str(self.script.dir)}},

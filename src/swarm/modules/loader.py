@@ -20,8 +20,6 @@ from swarm.errors import ModuleError
 from swarm.modules.contracts import CONTRACT_VERSIONS
 from swarm.modules.manifest import MANIFEST_NAME, Manifest, SettingSpec, read_manifest
 
-BUILTIN_DIR = Path(__file__).parent / "builtin"
-
 
 @dataclass(frozen=True)
 class ModuleDir:
@@ -48,9 +46,10 @@ def _module_dirs_in(source: Path) -> list[Path]:
 
 
 def discover(sources: list[Path]) -> dict[str, ModuleDir]:
-    """Every module available: the built-in ones, then each source from the central configuration."""
+    """Every module in the given sources, each of which is one module's directory or a
+    directory holding modules. No module is available that a source does not hold."""
     found: dict[str, ModuleDir] = {}
-    for root in [BUILTIN_DIR, *(Path(s).expanduser() for s in sources)]:
+    for root in sources:
         for d in _module_dirs_in(root):
             md = module_dir(d)
             if md.name in found:

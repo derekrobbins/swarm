@@ -11,6 +11,7 @@ from typing import Any
 from swarm.bridge import ToolBridge
 from swarm.config import (
     PROJECT_CONFIG_NAME, CommandDef, CreateEffect, MoveEffect, SetEffect, load_config, project_config_dir, raw_central,
+    source_dirs,
 )
 from swarm.db import Db
 from swarm.engine import validate_project
@@ -22,7 +23,7 @@ from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL
 from swarm.modules.registry import ModuleLibrary, ProjectModules
 from swarm.paths import Paths, default_paths
 from swarm.servers import ServerPool
-from swarm.skills import builtin_skills_dir, load_skills
+from swarm.skills import load_skills
 
 PROJECT_CONFIG_TEMPLATE = """\
 # Project configuration for Swarm. Keys here override the central configuration key by
@@ -68,7 +69,7 @@ class Swarm:
 
     @cached_property
     def library(self) -> ModuleLibrary:
-        return ModuleLibrary(self.central.get("module_sources") or [])
+        return ModuleLibrary(source_dirs(self.central.get("module_sources") or [], config_dir=self.paths.config_dir))
 
     @property
     def pool(self) -> ServerPool:
@@ -97,7 +98,7 @@ class Swarm:
         folder = Path(row["folder"])
         config = load_config(self.paths.config_file, folder)
         modules = ProjectModules(self.library, config)
-        skills = load_skills([builtin_skills_dir(), self.paths.skills_dir, project_config_dir(folder) / "skills"])
+        skills = load_skills(source_dirs(config.skill_sources, config_dir=self.paths.config_dir, project=folder))
         return ProjectContext(
             row=row, repository=self.db.repository(project_id), folder=folder, config=config,
             modules=modules, skills=skills, checks=modules.checks(),

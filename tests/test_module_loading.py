@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 import bench
+from swarm.config import defaults_dir
 from swarm.errors import ModuleError
 from swarm.modules.loader import discover, load_module
 from swarm.modules.registry import ModuleLibrary, ProjectModules
@@ -115,12 +116,12 @@ def test_two_modules_with_one_name_in_different_places_each_run_their_own_code(t
 # Finding modules
 
 
-def test_every_module_in_a_source_is_found_beside_the_built_in_ones(tmp_path):
-    write_module(tmp_path, "one")
-    write_module(tmp_path, "two")
-    found = discover([tmp_path])
-    assert {"one", "two", "git", "pi"} <= set(found)
-    assert found["one"].path == tmp_path / "one" and found["one"].manifest.provides == {"web_search": 1}
+def test_the_modules_found_are_those_in_the_sources_given_and_no_others(tmp_path):
+    write_module(tmp_path / "a", "one")
+    write_module(tmp_path / "b", "two")
+    found = discover([tmp_path / "a", tmp_path / "b"])
+    assert set(found) == {"one", "two"}
+    assert found["one"].path == tmp_path / "a" / "one" and found["one"].manifest.provides == {"web_search": 1}
 
 
 def test_a_source_may_be_one_module_directory(tmp_path):
@@ -128,9 +129,10 @@ def test_a_source_may_be_one_module_directory(tmp_path):
 
 
 def test_two_modules_may_not_share_a_name(tmp_path):
-    write_module(tmp_path / "a", "git")
-    with pytest.raises(ModuleError, match="two modules are named 'git'"):
-        discover([tmp_path / "a"])
+    write_module(tmp_path / "a", "one")
+    write_module(tmp_path / "b", "one")
+    with pytest.raises(ModuleError, match="two modules are named 'one'"):
+        discover([tmp_path / "a", tmp_path / "b"])
 
 
 def test_a_source_that_is_not_a_directory_is_refused(tmp_path):
@@ -144,12 +146,12 @@ def test_a_source_that_is_not_a_directory_is_refused(tmp_path):
 def test_the_library_names_what_is_available_when_asked_for_a_module_it_lacks(tmp_path):
     write_module(tmp_path)
     with pytest.raises(ModuleError, match="no module named 'simple'; available: .*sample"):
-        ModuleLibrary([str(tmp_path)]).dir("simple")
+        ModuleLibrary([tmp_path]).dir("simple")
 
 
 def test_a_profile_must_be_in_the_central_configuration_unless_it_is_the_default(tmp_path):
     write_module(tmp_path)
-    library = ModuleLibrary([str(tmp_path)])
+    library = ModuleLibrary([tmp_path])
     with pytest.raises(ModuleError, match="module 'sample' has no profile 'work'"):
         library.instance("sample", "work", {"sample": {"home": {"owner": "me"}}})
     assert library.instance("sample", "home", {"sample": {"home": {"owner": "me"}}})["owner"] == "me"
@@ -157,6 +159,6 @@ def test_a_profile_must_be_in_the_central_configuration_unless_it_is_the_default
 
 def test_a_module_may_only_be_chosen_for_a_module_type_it_provides(tmp_path):
     write_module(tmp_path)
-    config = bench.config({"module_sources": [str(tmp_path)], "modules": {"agent": {"module": "sample"}}})
+    config = bench.config({"modules": {"agent": {"module": "sample"}}})
     with pytest.raises(ModuleError, match="module 'sample' is configured for agent but does not provide it"):
-        ProjectModules(ModuleLibrary([str(tmp_path)]), config)
+        ProjectModules(ModuleLibrary([defaults_dir() / "modules", tmp_path]), config)
