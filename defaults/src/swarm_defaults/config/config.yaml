@@ -23,6 +23,16 @@ state_machine: "{config_dir}/machine.yaml"
 # Where `swarm new` makes each project's folder.
 projects_dir: ~/projects
 
+# The web UI is a second way to do what the commands do: it shows the projects and their
+# items, and offers each command. `swarm run` serves it when this names a host and port;
+# null leaves it off. It listens on the loopback address with no login. Any other host
+# needs a `token`, named by the environment variable it comes from and never written here;
+# the page asks for it once. For example:
+#
+#   web: {host: 127.0.0.1, port: 8377}
+#   web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}
+web: null
+
 # The model servers workers run against, and the models they serve. Swarm only connects to
 # model servers; it never runs one. Each server runs as many workers at once as its `slots`,
 # so another server or slot is more capacity. A key is named by the environment variable it

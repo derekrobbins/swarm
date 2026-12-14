@@ -293,6 +293,12 @@ A central `config.yaml` written before the state machine had its own file still 
 comments and any under its `platforms:` blocks, into `machine.yaml` beside `config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
 `swarm init --force` to copy the included pair, then re-apply your changes.)
 
+### Adding `web` to an existing central configuration
+
+`web` is a required central key (ADR 0016), so a central `config.yaml` written before the web UI
+is refused until it has one. Add `web: null` to leave the web UI off, or
+`web: {host: 127.0.0.1, port: 8377}` to have `swarm run` serve it.
+
 ## Modules
 
 Every external dependency is a module behind a module type: Version Control (git), Harness
@@ -403,6 +409,7 @@ tables against what Swarm accepts.
 | `verification` | The command that proves a change works, or null. |
 | `worker_environment` | Names of further environment variables workers and verification are given. |
 | `limits` | `worker_retries`, `validation_retries`, `visit_limit`, `depth_limit`, `poll_interval` and `time_limit_grace` (seconds), and `verification_timeout` (seconds). Every one must be set. |
+| `web` | `{host, port}` and an optional `token: {env: NAME}`: `swarm run` serves the web UI there, or null to leave it off. A host other than the loopback address needs a token. Central only. |
 | `state_machine` | The file holding the state machine: a path that may start from `{config_dir}` or `~`, or is relative to the central configuration's directory. Central only. |
 | `platforms` | Settings merged over the rest of the same file on one platform, by the name it starts: `linux`, `darwin`, `win32`. |
 
