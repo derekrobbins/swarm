@@ -1,0 +1,11 @@
+name: fake-web-search
+version: 1.0.0
+description: Web Search over a fixed set of pages, for testing.
+provides:
+  web_search: 1
+entry: fake_web_search.py:create
+settings:
+  pages:
+    type: mapping
+    default: {}
+    description: URL to page text.

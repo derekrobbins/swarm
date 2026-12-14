@@ -1,0 +1,16 @@
+name: git
+version: 1.0.0
+description: Version Control with the git command line.
+provides:
+  version_control: 1
+entry: git_module.py:create
+settings:
+  binary:
+    type: string
+    default: git
+    description: The git executable.
+  main_branch:
+    type: string
+    default: main
+    description: Name of the main branch in repositories this module creates.
+tests: tests

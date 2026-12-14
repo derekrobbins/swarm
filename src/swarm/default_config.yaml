@@ -1,0 +1,156 @@
+# Swarm's built-in configuration. The central configuration overrides it key by key,
+# and a project's .swarm/config.yaml overrides that. Mappings merge (so the state machine
+# merges per state); lists are replaced whole.
+#
+# Nothing below is built into Swarm's code: the states, their order, the kinds and the
+# commands' entry states are all ordinary configuration that can be changed or replaced.
+
+projects_dir: ~/projects
+
+model_servers: {}
+models: {}
+default_model: null
+
+module_sources: []
+profiles: {}
+
+modules:
+  version_control: {module: git}
+  agent: {module: pi}
+  model: {module: openai}
+  web_search: {module: searxng}
+
+skills: {}
+
+verification: null
+
+limits:
+  worker_retries: 2          # a failed worker is tried this many more times, then the item stalls
+  validation_retries: 2      # an invalid result is retried this many times with the errors
+  visit_limit: 6             # times an item may enter any one state
+  depth_limit: 3             # how deep decomposition may go
+  poll_interval: 60          # seconds between checks of items that are waiting
+  verification_timeout: 1800 # seconds the verification command may run
+  time_limit_grace: 10       # seconds past a skill's time limit before Swarm ends the worker
+
+resolution:
+  blind_answers: 1
+
+# What a `kind` result field may hold.
+kinds: [feature, bug, research_question, constraint, preference, project]
+
+# Where each command puts the item it creates, and any kind it sets.
+commands:
+  propose: {state: classify}
+  research: {state: research, kind: research_question}
+
+# The state that means finished (children and blockers count as done there) and the
+# state the reject command moves an item to.
+done_state: done
+rejected_state: rejected
+
+# The default state machine. A state is a queue named for the work an item waits for.
+#
+#   steps     the work, run in order when the item is picked up. A step runs a skill
+#             (`skill: name`) or one of Swarm's own actions (`action: resolve | operator
+#             | wait | merge`), and may have `when:` requirements checked just before it.
+#             `skill:` or `action:` on the state itself is shorthand for one step.
+#   next      the states the item may go to afterwards, in order; it moves to the first
+#             whose requirements pass. `origin` means the state that raised its questions.
+#   requires  the checks an item must pass to enter the state.
+states:
+  classify:
+    skill: classify
+    next: [research]
+    requires: [no_kind]
+
+  research:
+    skill: research
+    next: [resolve, done, expand]
+    requires: [has_kind, not_rejected, no_open_questions]
+
+  expand:
+    skill: expand
+    next: [grill-arch, research]
+    requires: [{kind_not: research_question}, not_rejected, no_open_questions]
+
+  grill-arch:
+    skill: grill-arch
+    next: [resolve, grill]
+    requires: [{has_fact: description}, {fact_empty: unknowns}, no_open_questions]
+
+  grill:
+    skill: grill
+    next: [resolve, record]
+    requires: [{completed: grill-arch}, no_open_questions]
+
+  resolve:
+    action: resolve
+    with: {consequential: consequential, blind: blind-answer, match: match-answer}
+    records_origin: true
+    next: [origin, human]
+    requires: [open_questions]
+
+  human:
+    action: operator
+    next: [origin, rejected]
+    requires: [open_questions]
+
+  record:
+    skill: record
+    next: [spec]
+    requires: [{completed: grill}, no_open_questions]
+
+  spec:
+    steps:
+      - skill: spec
+      - skill: decompose
+        when: [{fact_false: small_enough}]
+    children:
+      state: expand
+      # Drafted steering documents reach the repository as a first child that blocks
+      # the others, so later work builds on the recorded decisions.
+      files_first:
+        fact: drafts
+        title: Record the drafted steering documents
+        state: code
+        facts:
+          spec: Add the drafted steering documents, which are already written into the working copy. Make no other change.
+          small_enough: true
+    next: [code, children]
+    requires: [{completed: record}, no_open_questions]
+
+  children:
+    action: wait
+    next: [merge, done]
+    requires: [has_children]
+
+  code:
+    skill: code
+    write_files: [drafts]
+    next: [review, code]
+    requires: [{has_fact: spec}, {fact_true: small_enough}, no_children, not_rejected]
+
+  review:
+    skill: review
+    next: [merge, code]
+    requires: [verification_passed]
+
+  merge:
+    action: merge
+    next: [done, code]
+    requires:
+      - any:
+          - [{fact_true: review_passed}, verification_passed]
+          - [has_children, all_children_done, top_level]
+
+  done:
+    requires:
+      - any:
+          - [{kind_is: research_question}, {completed: research}, no_open_questions]
+          - [merged, has_parent]
+          - [merged_to_main]
+          - [has_children, all_children_done, has_parent]
+
+  rejected:
+    requires: [rejected]

@@ -1,0 +1,15 @@
+name: fake-mirror
+version: 1.0.0
+description: Issue Tracking and Project Management that record mirrored items in a JSON file, for testing.
+provides:
+  issue_tracking: 1
+  project_management: 1
+entry: fake_mirror.py:create
+settings:
+  state:
+    type: string
+    required: true
+  fail:
+    type: boolean
+    default: false
+    description: Raise on every call, to show mirroring failures never affect items.
