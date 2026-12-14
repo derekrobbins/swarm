@@ -74,6 +74,30 @@ def test_a_source_naming_an_unknown_package_is_refused(h):
         source_dirs(["package:no_such_package/modules"])
     h.write_central(module_sources=["package:no_such_package/modules"])
     assert "no installed package 'no_such_package'" in h.cli("run", "--until-idle", expect=1)
+    with pytest.raises(ConfigError, match=r"source 'package:/modules': no installed package ''"):
+        source_dirs(["package:/modules"])
+
+
+def test_a_package_source_must_name_a_package_installed_as_a_directory(tmp_path, monkeypatch):
+    (tmp_path / "single_file_module.py").write_text("")
+    (tmp_path / "namespace_package").mkdir()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    for name in ("single_file_module", "namespace_package"):
+        with pytest.raises(ConfigError, match=rf"source 'package:{name}/x': {name!r} is not a package installed as a directory"):
+            source_dirs([f"package:{name}/x"])
+
+
+def test_a_package_source_stays_inside_its_package(tmp_path):
+    for source in ("package:swarm_defaults/../..", "package:swarm_defaults/modules/../../x", f"package:swarm_defaults/{tmp_path}"):
+        with pytest.raises(ConfigError, match=rf"source {source!r}: a package's path stays inside it"):
+            source_dirs([source])
+
+
+def test_a_package_source_must_name_a_directory_the_package_has():
+    with pytest.raises(ConfigError, match=r"source 'package:swarm_defaults/nowhere': package 'swarm_defaults' has no directory 'nowhere'"):
+        source_dirs(["package:swarm_defaults/nowhere"])
+    with pytest.raises(ConfigError, match=r"has no directory 'config.yaml'"):
+        source_dirs(["package:swarm_defaults/config.yaml"])
 
 
 def test_the_defaults_placeholder_is_refused_with_what_replaced_it(h, tmp_path):

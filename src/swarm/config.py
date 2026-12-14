@@ -13,6 +13,7 @@ modules are found, as directories or as an installed package's directory.
 from __future__ import annotations
 
 import copy
+import importlib.util
 import sys
 from importlib import resources
 from pathlib import Path
@@ -271,7 +272,7 @@ def source_dirs(sources: list[str], config_dir: Path | None = None, project: Pat
     for source in sources:
         check_source(source)
         if source.startswith(PACKAGE_PREFIX):
-            dirs.append(_package_dir(source.removeprefix(PACKAGE_PREFIX)))
+            dirs.append(_package_dir(source))
             continue
         try:
             dirs.append(Path(source.format_map(known)).expanduser())
@@ -291,13 +292,27 @@ def check_source(source: str) -> None:
         raise ConfigError("{defaults} is gone; name an installed package's directory as package:<package>/<path>")
 
 
-def _package_dir(spec: str) -> Path:
-    name, _, rest = spec.partition("/")
+def _package_dir(source: str) -> Path:
+    """The directory package:<package>/<path> names: one inside a package installed as a
+    directory on disk."""
+    name, _, rest = source.removeprefix(PACKAGE_PREFIX).partition("/")
     try:
-        root = resources.files(name)
-    except (ModuleNotFoundError, TypeError, ValueError) as e:
-        raise ConfigError(f"no installed package {name!r}") from e
-    return Path(str(root / rest)) if rest else Path(str(root))
+        spec = importlib.util.find_spec(name)
+    except (ModuleNotFoundError, ValueError) as e:
+        raise ConfigError(f"source {source!r}: no installed package {name!r}") from e
+    if spec is None:
+        raise ConfigError(f"source {source!r}: no installed package {name!r}")
+    # A regular package on disk: not a single-file module, a namespace package or a zip.
+    root = resources.files(name) if spec.submodule_search_locations is not None and spec.origin else None
+    if not isinstance(root, Path) or not root.is_dir():
+        raise ConfigError(f"source {source!r}: {name!r} is not a package installed as a directory")
+    inside = Path(rest)
+    if inside.is_absolute() or ".." in inside.parts:
+        raise ConfigError(f"source {source!r}: a package's path stays inside it")
+    path = root / inside
+    if not path.is_dir():
+        raise ConfigError(f"source {source!r}: package {name!r} has no directory {rest!r}")
+    return path
 
 
 def project_config_dir(project_folder: Path) -> Path:
