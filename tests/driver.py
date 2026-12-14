@@ -52,7 +52,7 @@ class Driver:
         self.mirror_state = tmp_path / "mirror.json"
         self.central: dict[str, Any] = {
             "projects_dir": str(tmp_path / "projects"),
-            "model_servers": {"gpu": {"url": "http://model.invalid/v1"}},
+            "model_servers": {"gpu": {"url": "http://model.invalid/v1", "slots": 1}},
             "models": {"m": {"id": "fake-model", "servers": ["gpu"], "context_window": 8192}},
             "default_model": "m",
             "module_sources": ["{defaults}/modules", str(FAKES_DIR)],

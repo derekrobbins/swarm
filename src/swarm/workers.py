@@ -1,11 +1,11 @@
 """Running the worker for one skill step.
 
 A state's step names a skill and the facts its worker reads and writes. Everything between
-that and the facts being recorded happens here: choosing the model, taking a model server,
-preparing a working copy, calling the Harness module under a time limit Swarm
-enforces itself, validating the result and sending back what was wrong (ADR 0004), trying a
-failed worker again, lending the worker its bridged tools for the length of the run, and
-keeping the history of every run.
+that and the facts being recorded happens here: choosing the model, the first of the step's
+models with a free slot, taking a model server, preparing a working copy, calling the
+Harness module under a time limit Swarm enforces itself, validating the result and sending
+back what was wrong (ADR 0004), trying a failed worker again, lending the worker its bridged
+tools for the length of the run, and keeping the history of every run.
 """
 
 from __future__ import annotations
@@ -56,7 +56,6 @@ class _ModelChoice:
     name: str
     model: ModelDecl
     thinking: str | None
-    time_limit: float
 
 
 @dataclass(frozen=True)
@@ -64,7 +63,8 @@ class _Job:
     """One worker's job, the same for every attempt at it."""
 
     skill: Skill
-    model: _ModelChoice
+    models: list[_ModelChoice]  # in order of preference
+    time_limit: float
     inputs: str
     schema: type[BaseModel]
     writes: list[str]
@@ -86,17 +86,18 @@ class _Failed(Exception):
 
 
 def first_servers(project: ProjectContext, state: str) -> list[str] | None:
-    """The model servers the state's first worker can use, or None if it starts with no worker."""
+    """The model servers the state's first worker can use, those of its first model first,
+    or None if it starts with no worker."""
     step = project.state(state).work()[0]
     if not step.skill or step.skill not in project.skills:
         return None
-    model = _choose_model(project.config, project.skills[step.skill])
-    return model.model.servers if model else None
+    models = _choose_models(project.config, step, project.skills[step.skill])
+    return _servers(models) or None
 
 
 class Workers:
     """The workers of one transition of one item. `lease` is a model server reserved when
-    the item was picked up, which serves the first worker that can use it."""
+    the item was picked up, which serves the first worker whose models it serves."""
 
     def __init__(self, shared: Shared, item: ItemContext, items: Lifecycle, state: str, lease: str | None = None):
         self.shared = shared
@@ -113,11 +114,13 @@ class Workers:
         Raises Stall when the workers keep failing or keep returning invalid results."""
         assert step.skill is not None
         config, skill = self.project.config, self.project.skill(step.skill)
-        model = _choose_model(config, skill)
-        if model is None:
+        models = _choose_models(config, step, skill)
+        if not models:
             raise Stall(f"no model is configured for skill {skill.name!r}")
+        settings = config.skills.get(skill.name)
+        time_limit = (settings.time_limit if settings else None) or skill.time_limit
         schema = build_schema("-".join(step.writes), {name: config.facts[name] for name in step.writes}, config.kinds, config.facts)
-        job = _Job(skill, model, self.item.render_inputs(step.reads), schema, step.writes)
+        job = _Job(skill, models, time_limit, self.item.render_inputs(step.reads), schema, step.writes)
         attempts = config.limits.worker_retries + 1
         error = ""
         for attempt in range(1, attempts + 1):
@@ -146,10 +149,10 @@ class Workers:
         asks = self.project.config.limits.validation_retries + 1
         feedback: str | None = None
         for _ in range(asks):
-            server = self._server(job.model.model.servers)
-            run_id = db.start_run(self.item.id, self.state, skill.name, self._harness_name(), attempt, job.inputs, job.model.name, server)
+            server, model = self._server(job.models)
+            run_id = db.start_run(self.item.id, self.state, skill.name, self._harness_name(), attempt, job.inputs, model.name, server)
             try:
-                call = self._call(job, run_id, server, feedback, wc)
+                call = self._call(job, model, run_id, server, feedback, wc)
             finally:
                 ended = now()
                 pool.release(server)
@@ -179,17 +182,27 @@ class Workers:
             return
         raise Stall(f"{skill.name} returned an invalid result {asks} times. {feedback}")
 
-    def _server(self, servers: list[str]) -> str:
+    def _server(self, models: list[_ModelChoice]) -> tuple[str, _ModelChoice]:
+        """A model server for one run, and the model to run on it: the reserved server if
+        one of the models runs on it, else the first model with a free slot, else the first
+        server freed among them all. The run uses the first listed model its server serves."""
+        pool, servers = self.shared.pool, _servers(models)
         if self.lease is not None:
             held, self.lease = self.lease, None
             if held in servers:
-                return held
-            self.shared.pool.release(held)
-        return self.shared.pool.acquire(servers)
+                return held, _served_by(models, held)
+            pool.release(held)
+        for model in models:
+            server = pool.try_acquire(model.model.servers)
+            if server is not None:
+                return server, model
+        server = pool.acquire(servers)
+        return server, _served_by(models, server)
 
     # Calling the module
 
-    def _call(self, job: _Job, run_id: int, server: str, feedback: str | None, wc: Path | None) -> _Ended:
+    def _call(self, job: _Job, model: _ModelChoice, run_id: int, server: str, feedback: str | None,
+              wc: Path | None) -> _Ended:
         config, skill, project = self.project.config, job.skill, self.project
         server_cfg = config.model_servers[server]
         grace = config.limits.time_limit_grace
@@ -208,9 +221,9 @@ class Workers:
             "inputs": job.inputs,
             "feedback": feedback,
             "schema": job.schema.model_json_schema(),
-            "time_limit": job.model.time_limit,
+            "time_limit": job.time_limit,
             "server": {"url": server_cfg.url, "api_key": os.environ.get(server_cfg.api_key["env"]) if server_cfg.api_key else None},
-            "model": {"id": job.model.model.id, "context_window": job.model.model.context_window, "thinking": job.model.thinking},
+            "model": {"id": model.model.id, "context_window": model.model.context_window, "thinking": model.thinking},
             "tools": [t for t in skill.tools if t != SEARCH_WEB and t not in module_tools],  # those the Harness module provides itself
             "bridged_tools": bridged,
             "tool_bridge": {"url": bridge.url, "token": token} if bridge and token else None,
@@ -220,7 +233,7 @@ class Workers:
             "environment": worker_environment(config.worker_environment),
         }
         try:
-            return _call_with_time_limit(harness.run, request, job.model.time_limit, grace, harness.cancel)
+            return _call_with_time_limit(harness.run, request, job.time_limit, grace, harness.cancel)
         finally:
             if bridge and token:
                 bridge.revoke(token)
@@ -263,19 +276,29 @@ class Workers:
         return tools, handler
 
 
-def _choose_model(config: Config, skill: Skill) -> _ModelChoice | None:
-    """Configuration for the skill first, then the skill's own choice, then the default model."""
+def _choose_models(config: Config, step: Step, skill: Skill) -> list[_ModelChoice]:
+    """The models the step's worker may run on, in order of preference: the step's own list,
+    else the configuration's setting for the skill, else the default model. Thinking comes
+    from the step, then the skill's setting, then the model."""
     settings = config.skills.get(skill.name)
-    name = (settings.model if settings else None) or skill.model or config.default_model
-    if name is None or name not in config.models:
-        return None
-    model = config.models[name]
-    return _ModelChoice(
-        name=name,
-        model=model,
-        thinking=(settings.thinking if settings else None) or skill.thinking or model.thinking,
-        time_limit=(settings.time_limit if settings else None) or skill.time_limit,
-    )
+    if step.models:
+        names = step.models
+    elif settings and settings.model:
+        names = [settings.model]
+    else:
+        names = [config.default_model] if config.default_model else []
+    thinking = step.thinking or (settings.thinking if settings else None)
+    return [_ModelChoice(name=n, model=config.models[n], thinking=thinking or config.models[n].thinking)
+            for n in names if n in config.models]
+
+
+def _servers(models: list[_ModelChoice]) -> list[str]:
+    """Every server the models run on, each once, in the models' order."""
+    return list(dict.fromkeys(s for m in models for s in m.model.servers))
+
+
+def _served_by(models: list[_ModelChoice], server: str) -> _ModelChoice:
+    return next(m for m in models if server in m.model.servers)
 
 
 def _validation_feedback(e: ValidationError) -> str:

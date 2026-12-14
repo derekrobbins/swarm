@@ -98,7 +98,7 @@ def test_a_dead_code_workers_edits_are_discarded_and_the_work_retried_from_scrat
 
 def test_a_leaf_that_no_longer_merges_cleanly_goes_back_to_code(h):
     h.write_project_config({"verification": PASS})
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid"}, "gpu2": {"url": "http://b.invalid"}},
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1}, "gpu2": {"url": "http://b.invalid", "slots": 1}},
                     models={"m": {"id": "fake", "servers": ["gpu", "gpu2"], "context_window": 8192}})
     children = {"result": {"children": [
         {"title": "one", "description": "one", "blockers": []},

@@ -3,17 +3,16 @@
 A skill is a Markdown file whose YAML front matter declares how its worker runs:
 
     ---
-    model: small             # optional; configuration and then default_model otherwise
-    thinking: low            # optional
     tools: [read_files]      # abstract tool names, or tools a module supplies
-    time_limit: 600          # seconds
+    time_limit: 600          # seconds (required)
     working_copy: base       # none, base, item or branch (required)
     ---
     The instructions.
 
 What a worker is shown and what it returns are not part of the skill: the step that runs
 it names the facts it `reads` and `writes`, and the state machine's facts table defines
-each fact once.
+each fact once. Nor does a skill choose its model: the step names its `models` and
+`thinking`, or the configuration's `skills:` settings do.
 
 Skills are taken from the directories the configuration's `skill_sources` names, in order;
 a later file of the same name replaces an earlier one. Swarm's own code holds no skills,
@@ -38,10 +37,8 @@ NEEDS_A_REPOSITORY = (READ_FILES, EDIT_FILES, RUN_COMMANDS)
 
 class _Front(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    model: str | None = None
-    thinking: str | None = None
     tools: list[str] = Field(default_factory=list)
-    time_limit: float = Field(default=600, gt=0)
+    time_limit: float = Field(gt=0)
     working_copy: WorkingCopyKind
     description: str = ""
 
@@ -54,8 +51,6 @@ class Skill:
     tools: list[str]
     time_limit: float
     working_copy: WorkingCopyKind
-    model: str | None = None
-    thinking: str | None = None
 
 
 def parse_skill(path: Path) -> Skill:
@@ -73,6 +68,9 @@ def parse_skill(path: Path) -> Skill:
                           "skill (`reads:` and `writes:`), with each fact defined in the facts table")
     if isinstance(data, dict) and "runs_on" in data:
         raise ConfigError(f"skill {path}: every worker runs through the harness; remove runs_on")
+    if isinstance(data, dict) and {"model", "thinking"} & set(data):
+        raise ConfigError(f"skill {path}: a skill does not choose its model; "
+                          "set models/thinking on the step or under skills: in the configuration")
     try:
         fm = _Front.model_validate(data)
     except ValidationError as e:
@@ -88,8 +86,6 @@ def parse_skill(path: Path) -> Skill:
         tools=fm.tools,
         time_limit=fm.time_limit,
         working_copy=fm.working_copy,
-        model=fm.model,
-        thinking=fm.thinking,
     )
 
 

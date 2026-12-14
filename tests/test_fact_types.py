@@ -202,9 +202,6 @@ def test_children_of_a_fact_that_is_not_depth_limited_ignore_the_depth_limit(tmp
 
 
 def test_the_default_depth_limit_is_five():
-    from swarm.config import Limits
-
-    assert Limits().depth_limit == 5
     assert bench_module.config({}).limits.depth_limit == 5
 
 

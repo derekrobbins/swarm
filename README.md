@@ -51,8 +51,8 @@ your model servers and which modules to use:
 projects_dir: ~/projects
 
 model_servers:
-  desk:   {url: http://desk.local:8080/v1}
-  laptop: {url: http://localhost:8080/v1, api_key: {env: LAPTOP_KEY}}
+  desk:   {url: http://desk.local:8080/v1, slots: 1}
+  laptop: {url: http://localhost:8080/v1, slots: 1, api_key: {env: LAPTOP_KEY}}
 
 models:
   qwen: {id: qwen4-35b-a3b, servers: [desk, laptop], context_window: 32768}
@@ -67,7 +67,9 @@ profiles:
   github:  {personal: {owner: me, token: {login: gh}}}
 ```
 
-Each model server runs one worker at a time, so adding a server adds capacity. Secrets are
+Each model server runs as many workers at once as its `slots`, so adding a server or a slot
+adds capacity. A step may list the models it can run on, in order of preference
+(`models: [qwen, small]`), and its worker starts on the first with a free slot. Secrets are
 named by where they come from, never written in the file: a model server's key with
 `{env: NAME}`, a module's secret with `{env: NAME}` or, where the module supports it, a
 login such as `{login: gh}`.

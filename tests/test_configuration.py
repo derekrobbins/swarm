@@ -7,9 +7,10 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from driver import LEAF, Driver
-from swarm.config import default_configuration, defaults_dir
+from swarm.config import Limits, ModelServer, default_configuration, defaults_dir
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -28,6 +29,7 @@ def _calls(h: Driver, skill: str) -> list[dict]:
 CUSTOM_TRIAGE = textwrap.dedent("""\
     ---
     working_copy: none
+    time_limit: 120
     ---
     Triage the request and reply to it.
     """)
@@ -122,16 +124,68 @@ def test_each_skill_can_use_its_own_model_with_its_declared_context_window(h):
     assert h.runs(item, "classify")[0]["model"] == "small"
 
 
+def test_a_steps_models_outrank_the_skills_setting_which_outranks_the_default_model(h):
+    h.write_central(
+        models={"big": {"id": "big-model", "servers": ["gpu"], "context_window": 65536, "thinking": "high"},
+                "small": {"id": "small-model", "servers": ["gpu"], "context_window": 8192},
+                "tiny": {"id": "tiny-model", "servers": ["gpu"], "context_window": 4096}},
+        default_model="big",
+        skills={"classify": {"model": "small", "thinking": "medium"}, "expand": {"model": "small", "thinking": "off"}},
+    )
+    # The one-step shorthand carries a state's models (one name is a list of one) and thinking.
+    h.write_project_config({"verification": PASS, "states": {"classify": {"models": "tiny", "thinking": "low"}}})
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["model"] == {"id": "tiny-model", "context_window": 4096, "thinking": "low"}
+    assert _calls(h, "expand")[0]["model"] == {"id": "small-model", "context_window": 8192, "thinking": "off"}
+    assert _calls(h, "spec")[0]["model"] == {"id": "big-model", "context_window": 65536, "thinking": "high"}
+    assert [h.runs(item, s)[0]["model"] for s in ("classify", "expand", "spec")] == ["tiny", "small", "big"]
+
+
+def test_a_step_naming_an_undeclared_model_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"expand": {"steps": [
+        {"skill": "expand", "reads": ["request"], "writes": ["description", "research_requests"], "models": ["m", "huge"]},
+    ]}}})
+    out = h.cli("propose", "app", "x", expect=1)
+    assert "'huge'" in out and "not a declared model" in out
+
+
+@pytest.mark.parametrize("key", ["model: m", "thinking: high"])
+def test_a_skill_naming_its_model_is_refused(h, key):
+    skill = f"---\n{key}\nworking_copy: none\ntime_limit: 60\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "a skill does not choose its model; set models/thinking on the step or under skills: in the configuration" in out
+
+
+def test_a_skill_must_give_its_time_limit(h):
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\nworking_copy: none\n---\nGo.\n")
+    assert "time_limit" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_limit_left_out_of_the_configuration_is_refused():
+    limits = dict(default_configuration()["limits"])
+    del limits["visit_limit"]
+    with pytest.raises(ValidationError, match="visit_limit"):
+        Limits.model_validate(limits)
+
+
+def test_a_model_server_must_say_how_many_slots_it_has():
+    with pytest.raises(ValidationError, match="slots"):
+        ModelServer.model_validate({"url": "http://a.invalid"})
+
+
 def test_a_model_servers_key_comes_from_where_the_configuration_names_and_never_from_the_file(h, monkeypatch):
     monkeypatch.setenv("GPU_KEY", "sekrit")
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"env": "GPU_KEY"}}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": {"env": "GPU_KEY"}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
     assert _calls(h, "classify")[0]["server"] == {"url": "http://a.invalid", "api_key": "sekrit"}
     assert "sekrit" not in (h.home / "config" / "config.yaml").read_text()
 
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": "sekrit"}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": "sekrit"}})
     assert "never the key itself" in h.cli("run", "--until-idle", expect=1)
 
 
@@ -196,6 +250,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
     skill = textwrap.dedent("""\
         ---
         working_copy: base
+        time_limit: 600
         tools: [read_files, lookup_ticket]
         ---
         Label the item.
@@ -214,7 +269,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nworking_copy: base\ntools: [teleport]\n---\nGo.\n"
+    skill = "---\nworking_copy: base\ntime_limit: 60\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
@@ -240,12 +295,12 @@ def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, setting
 
 
 def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"login": "gh"}}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": {"login": "gh"}}})
     assert "{env: NAME}" in h.cli("run", "--until-idle", expect=1)
 
 
 def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
-    skill = "---\nworking_copy: none\nresult:\n  x: text\n---\nGo.\n"
+    skill = "---\nworking_copy: none\ntime_limit: 60\nresult:\n  x: text\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "belongs to the step that runs the skill" in h.cli("run", "--until-idle", expect=1)
 
@@ -277,19 +332,19 @@ def test_the_old_model_module_type_is_refused(h):
 
 
 def test_a_skill_naming_runs_on_is_refused(h):
-    skill = "---\nruns_on: model\nworking_copy: none\n---\nGo.\n"
+    skill = "---\nruns_on: model\nworking_copy: none\ntime_limit: 60\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "every worker runs through the harness; remove runs_on" in h.cli("run", "--until-idle", expect=1)
 
 
 def test_a_skill_with_no_working_copy_may_not_read_or_edit_files(h):
-    skill = "---\nworking_copy: none\ntools: [read_files]\n---\nGo.\n"
+    skill = "---\nworking_copy: none\ntime_limit: 60\ntools: [read_files]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "no working copy cannot use read_files" in h.cli("run", "--until-idle", expect=1)
 
 
 def test_a_skill_must_say_whether_it_has_a_working_copy(h):
-    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\ntools: []\n---\nGo.\n")
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\ntime_limit: 60\ntools: []\n---\nGo.\n")
     assert "working_copy" in h.cli("run", "--until-idle", expect=1)
 
 

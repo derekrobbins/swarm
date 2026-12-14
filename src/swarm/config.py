@@ -52,7 +52,7 @@ class _Strict(BaseModel):
 class ModelServer(_Strict):
     url: str
     api_key: Any = None
-    slots: int = Field(default=1, ge=1)
+    slots: int = Field(ge=1)  # how many workers it runs at once
 
     @field_validator("api_key")
     @classmethod
@@ -81,13 +81,18 @@ class SkillSettings(_Strict):
 
 
 class Limits(_Strict):
-    worker_retries: int = Field(default=2, ge=0)
-    validation_retries: int = Field(default=2, ge=0)
-    visit_limit: int = Field(default=6, ge=1)
-    depth_limit: int = Field(default=5, ge=0)
-    poll_interval: float = Field(default=60, ge=0)
-    verification_timeout: float = Field(default=1800, gt=0)
-    time_limit_grace: float = Field(default=10, ge=0)
+    worker_retries: int = Field(ge=0)
+    validation_retries: int = Field(ge=0)
+    visit_limit: int = Field(ge=1)
+    depth_limit: int = Field(ge=0)
+    poll_interval: float = Field(ge=0)
+    verification_timeout: float = Field(gt=0)
+    time_limit_grace: float = Field(ge=0)
+
+
+def _names(v: Any) -> Any:
+    """One model's name is a list of one."""
+    return [v] if isinstance(v, str) else v
 
 
 class Step(_Strict):
@@ -97,6 +102,13 @@ class Step(_Strict):
     requires: list[Any] = Field(default_factory=list)
     reads: list[str] = Field(default_factory=list)  # what the worker is shown
     writes: list[str] = Field(default_factory=list)  # the facts the worker returns
+    models: list[str] = Field(default_factory=list)  # the models its worker may run on, in order of preference
+    thinking: str | None = None
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def _one_model(cls, v: Any) -> Any:
+        return _names(v)
 
 
 class StateDef(_Strict):
@@ -106,11 +118,18 @@ class StateDef(_Strict):
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
     reads: list[str] = Field(default_factory=list)
     writes: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    thinking: str | None = None
     next: list[str] = Field(default_factory=list)
     requires: list[Any] = Field(default_factory=list)
     visit_limit: int | None = Field(default=None, ge=1)
     records_origin: bool = False
     write_files: list[str] = Field(default_factory=list)
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def _one_model(cls, v: Any) -> Any:
+        return _names(v)
 
     def work(self) -> list[Step]:
         """The state's steps, with the one-step shorthand expanded."""
@@ -119,9 +138,10 @@ class StateDef(_Strict):
                 raise ValueError("give either steps or skill/action, not both")
             return [Step.model_validate({
                 "skill": self.skill, "action": self.action, "with": self.with_, "reads": self.reads, "writes": self.writes,
+                "models": self.models, "thinking": self.thinking,
             })]
-        if self.reads or self.writes:
-            raise ValueError("reads and writes belong on a step")
+        if self.reads or self.writes or self.models or self.thinking:
+            raise ValueError("reads, writes, models and thinking belong on a step")
         return self.steps
 
     @property
@@ -389,12 +409,17 @@ def _check_step(config: Config, where: str, step: Step) -> None:
             raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
         if step.reads or step.writes:
             raise ConfigError(f"{where}: an action takes its facts from `with`, not reads or writes")
+        if step.models or step.thinking:
+            raise ConfigError(f"{where}: action {step.action!r} runs no worker, so it takes no models or thinking")
         from swarm.actions import REGISTRY
 
         REGISTRY[step.action].validate(config, f"{where}, action {step.action}", step.with_)
         return
     if not step.writes:
         raise ConfigError(f"{where}: skill {step.skill!r} must write at least one fact")
+    for name in step.models:
+        if name not in config.models:
+            raise ConfigError(f"{where}: skill {step.skill!r} names model {name!r}, which is not a declared model")
     for name in step.writes:
         _check_fact(config, name, f"{where}: skill {step.skill!r} writes")
     for name in step.reads:

@@ -55,7 +55,7 @@ def test_the_operators_impact_wins_over_the_workers(h):
 
 
 def test_each_model_server_takes_one_worker_at_a_time_and_more_servers_add_capacity(h):
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid"}, "gpu2": {"url": "http://b.invalid"}},
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1}, "gpu2": {"url": "http://b.invalid", "slots": 1}},
                     models={"m": {"id": "fake", "servers": ["gpu", "gpu2"], "context_window": 8192}})
     h.script.write({**LEAF, "classify": [{"delay": 0.3, "result": {"kind": "feature", "impact": 3, "title": "t"}}]})
     items = [h.propose(f"item {n}") for n in range(4)]

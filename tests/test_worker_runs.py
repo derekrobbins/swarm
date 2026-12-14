@@ -4,6 +4,7 @@ model server it takes, the run history it leaves, and the tools it is lent."""
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -30,7 +31,7 @@ LOOK = Skill(name="look", path=Path("look.md"), instructions="Look it up.", tool
 
 MACHINE_WITH_WORK: dict[str, Any] = {
     **MACHINE,
-    "model_servers": {"gpu": {"url": "http://gpu.invalid/v1"}},
+    "model_servers": {"gpu": {"url": "http://gpu.invalid/v1", "slots": 1}},
     "models": {"m": {"id": "m-1", "servers": ["gpu"], "context_window": 8192}},
     "default_model": "m",
     "limits": {"worker_retries": 1, "validation_retries": 1, "time_limit_grace": 0.1},
@@ -72,8 +73,8 @@ class Shared:
 
 
 class Setup:
-    def __init__(self, tmp_path: Path, **modules: Any):
-        self.bench = Bench(tmp_path, MACHINE_WITH_WORK, modules=modules, skills={"judge": JUDGE, "look": LOOK})
+    def __init__(self, tmp_path: Path, machine: dict[str, Any] = MACHINE_WITH_WORK, **modules: Any):
+        self.bench = Bench(tmp_path, machine, modules=modules, skills={"judge": JUDGE, "look": LOOK})
         paths = Paths(config_dir=tmp_path / "config", data_dir=tmp_path / "data")
         paths.ensure()
         self.shared = Shared(pool=ServerPool(self.bench.project.config.model_servers), paths=paths)
@@ -93,9 +94,9 @@ class Setup:
         return self.bench.db.facts(self.item)
 
 
-def setup_with_model(tmp_path: Path, *replies: Any) -> tuple[Setup, Scripted]:
+def setup_with_model(tmp_path: Path, *replies: Any, machine: dict[str, Any] = MACHINE_WITH_WORK) -> tuple[Setup, Scripted]:
     model = Scripted(*replies)
-    return Setup(tmp_path, **{HARNESS: model}), model
+    return Setup(tmp_path, machine, **{HARNESS: model}), model
 
 
 def test_a_valid_result_is_recorded_and_the_run_is_kept(tmp_path):
@@ -201,6 +202,68 @@ def test_the_orchestrator_can_ask_which_servers_a_states_first_worker_needs(tmp_
     s.bench.project.config.states["start"].skill, s.bench.project.config.states["start"].action = None, "wait"
     s.bench.project.config.states["start"].reads, s.bench.project.config.states["start"].writes = [], []
     assert first_servers(s.bench.project, "start") is None
+
+
+# A step's models
+
+TWO_MODELS: dict[str, Any] = {
+    **MACHINE_WITH_WORK,
+    "model_servers": {"a": {"url": "http://a.invalid/v1", "slots": 1}, "b": {"url": "http://b.invalid/v1", "slots": 1}},
+    "models": {"big": {"id": "big-1", "servers": ["a"], "context_window": 65536},
+               "small": {"id": "small-1", "servers": ["b"], "context_window": 8192}},
+    "default_model": "big",
+    "states": {
+        **MACHINE_WITH_WORK["states"],
+        "start": {**MACHINE_WITH_WORK["states"]["start"], "models": ["big", "small"]},
+    },
+}
+
+
+def test_a_step_runs_on_the_first_of_its_models_with_a_free_slot(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert s.shared.pool.try_acquire(["a"]) == "a"
+    s.run()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert harness.requests[0]["model"]["id"] == "small-1"
+
+
+def test_a_step_prefers_the_first_of_its_models_when_both_are_free(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    s.run()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("big", "a")
+
+
+def test_a_step_whose_models_are_all_busy_waits_for_the_first_freed_and_uses_the_model_it_serves(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert s.shared.pool.try_acquire(["a"]) == "a" and s.shared.pool.try_acquire(["b"]) == "b"
+    worker = threading.Thread(target=s.run, daemon=True)
+    worker.start()
+    time.sleep(0.3)
+    assert worker.is_alive() and harness.requests == []  # waiting for a slot
+    s.shared.pool.release("b")
+    worker.join(5)
+    assert not worker.is_alive()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert harness.requests[0]["model"]["id"] == "small-1"
+
+
+def test_a_lease_on_any_of_a_steps_models_serves_its_first_worker(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    lease = s.shared.pool.try_acquire(["b"])
+    workers = s.workers(lease=lease)
+    workers.run(s.bench.project.state("start").work()[0])
+    workers.release()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert s.shared.pool.try_acquire(["b"]) == "b" and s.shared.pool.try_acquire(["a"]) == "a"
+
+
+def test_the_first_servers_of_a_step_with_several_models_are_theirs_in_order(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert first_servers(s.bench.project, "start") == ["a", "b"]
 
 
 # Harness workers
