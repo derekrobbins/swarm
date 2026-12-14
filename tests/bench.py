@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from driver import DEFAULT_SET, included_configuration
+from driver import DEFAULT_SET, included_configuration, included_machine
 from swarm.config import Config, deep_merge, validate_config
 from swarm.db import Db
 from swarm.items import Lifecycle
@@ -51,7 +51,7 @@ class StandInModules:
 
 def config(overrides: dict[str, Any]) -> Config:
     """The included configuration with its state machine replaced by `overrides`."""
-    raw = included_configuration()
+    raw = {**included_configuration(), **included_machine()}
     raw.pop("platforms", None)
     for key in ("states", "facts", "commands"):
         raw[key] = {}

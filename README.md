@@ -47,8 +47,8 @@ uv tool install ./defaults
 The first command to run is `swarm init`. It copies the included configuration into the
 central configuration directory and opens it in your editor (`$VISUAL`, else `$EDITOR`, else
 the platform's way of opening a file); every other command but `swarm module-test` refuses
-to run until it exists. It copies `config.yaml`, the skills in `skills/` and the harness's
-agents in `modules/pi/agents/`. Modules are not copied: the configuration names them as
+to run until it exists. It copies `config.yaml`, the state machine it names in
+`machine.yaml`, the skills in `skills/` and the harness's agents in `modules/pi/agents/`. Modules are not copied: the configuration names them as
 `package:swarm_defaults/modules`, and upgrading `swarm-defaults` upgrades them in place.
 
 The copy is yours, and nothing upstream changes it. Its first line records which version of
@@ -62,7 +62,8 @@ When `config.yaml` already exists, `swarm init` only opens it.
 
 Swarm reads one central file: `config.yaml` in the platform's configuration directory
 (`~/.config/swarm/` on Linux, `~/Library/Application Support/swarm/` on macOS), or
-`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set. `swarm init` writes it; what you
+`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set, and the state machine file it
+names with `state_machine` (`machine.yaml` beside it). `swarm init` writes both; what you
 will want to change first is how to reach your model servers and which modules to use:
 
 ```yaml
@@ -150,11 +151,12 @@ merge it, Swarm marks the item done.
 ## The workflow is configuration
 
 `swarm init` copies the default state machine, from
-[defaults/src/swarm_defaults/config/config.yaml](defaults/src/swarm_defaults/config/config.yaml)
-in the default set, into your central configuration directory, and your copy is what runs.
-Nothing in Swarm's code knows its states, skills, facts, commands, agents or modules. The
-included file is written as a worked example of the state machine: each construct is
-explained where it is first used, and the [Configuration reference](#configuration-reference)
+[defaults/src/swarm_defaults/config/machine.yaml](defaults/src/swarm_defaults/config/machine.yaml)
+in the default set, into your central configuration directory beside the
+[configuration](defaults/src/swarm_defaults/config/config.yaml) that names it, and your copy
+is what runs (ADR 0015). Nothing in Swarm's code knows its states, skills, facts, commands,
+agents or modules. The two included files are written as a worked example: each construct
+is explained where it is first used, in the file that holds it, and the [Configuration reference](#configuration-reference)
 lists them all.
 
 - **States** list their work: skills, each with the facts its worker `reads` and `writes`,
@@ -254,7 +256,9 @@ with `options: null`.
 ### The copy is the whole configuration
 
 The central configuration is the whole configuration: nothing lies under it, and a setting
-it leaves out is an error (ADR 0012). Until it exists, every command except `swarm init`
+it leaves out is an error (ADR 0012). It is two files: `config.yaml`, and the state machine
+it names with `state_machine` (ADR 0015). Each key belongs to exactly one of them, and one
+that is in the wrong file is refused. Until it exists, every command except `swarm init`
 and `swarm module-test` refuses to run. A configuration file may also say what differs on
 one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
 over the same file's top-level settings, so change a setting it sets there. A project's
@@ -271,6 +275,14 @@ first two steps at once, keeping the old file as `config.yaml.bak`.) A project's
 lose `runs_on`, since every worker now runs through the harness: give a former model skill
 `working_copy: none` and any other `working_copy: base`, and give each a `time_limit`, which
 used to default to 600 seconds and must now be set.
+
+### Moving the state machine out of config.yaml
+
+A central `config.yaml` written before the state machine had its own file still holds
+`kinds`, `facts`, `commands` and `states`, and every command but `swarm init` refuses it
+with how to move them. Cut those four keys, with their comments, into `machine.yaml` beside
+`config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
+`swarm init --force` to copy the included pair, then re-apply your changes.)
 
 ## Modules
 
@@ -381,11 +393,22 @@ tables against what Swarm accepts.
 | `verification` | The command that proves a change works, or null. |
 | `worker_environment` | Names of further environment variables workers and verification are given. |
 | `limits` | `worker_retries`, `validation_retries`, `visit_limit`, `depth_limit`, `poll_interval` and `time_limit_grace` (seconds), and `verification_timeout` (seconds). Every one must be set. |
+| `state_machine` | The file holding the state machine: a path that may start from `{config_dir}` or `~`, or is relative to the central configuration's directory. Central only. |
+| `platforms` | Settings merged over the rest of the same file on one platform, by the name it starts: `linux`, `darwin`, `win32`. |
+
+### State machine keys
+
+The state machine is a file of its own, which the central configuration names with
+`state_machine` (ADR 0015). It holds these keys and no others, and the central file holds
+none of them.
+
+| Key | What it holds |
+| --- | --- |
 | `kinds` | The values a `kind` fact may hold. |
 | `facts` | Every fact, by name (see [Fact keys](#fact-keys)). A fact set to null is removed. |
 | `commands` | The operator's commands on the machine (see [Command keys](#command-keys)). A command set to null is removed. |
-| `states` | The state machine, by state name (see [State keys](#state-keys)). A state set to null is removed. |
-| `platforms` | Settings merged over the rest of the same file on one platform, by the name it starts: `linux`, `darwin`, `win32`. |
+| `states` | The states, by name (see [State keys](#state-keys)). A state set to null is removed. |
+| `platforms` | The same as in the central file: what differs on one platform, merged over the rest of this file there. |
 
 A source in `skill_sources` or `module_sources` may start from `{config_dir}` (the central
 configuration's directory) or `{project}` (a project's folder; skills only), or be

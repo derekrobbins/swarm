@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from driver import DEFAULT_SET, FAKES_DIR, LEAF, Driver, included_configuration
+from driver import DEFAULT_SET, FAKES_DIR, LEAF, Driver, included_configuration, included_machine
 from swarm.config import load_config, source_dirs
 from swarm.errors import ConfigError
 
@@ -123,6 +123,7 @@ def _central(tmp_path: Path, **settings) -> Path:
     """A central configuration file: the included one, with `settings` in place of its own."""
     central = tmp_path / "config.yaml"
     central.write_text(yaml.safe_dump({**included_configuration(), **settings}))
+    (tmp_path / "machine.yaml").write_text(yaml.safe_dump(included_machine()))
     return central
 
 
@@ -132,6 +133,16 @@ def test_a_configuration_can_say_what_differs_on_one_platform(tmp_path, monkeypa
     assert load_config(central).verification == "mk test"
     monkeypatch.setattr(sys, "platform", "win32")
     assert load_config(central).verification is None
+
+
+def test_a_state_machine_can_say_what_differs_on_one_platform(tmp_path, monkeypatch):
+    central = _central(tmp_path)
+    machine = {**included_machine(), "platforms": {"plan9": {"states": {"classify": {"visit_limit": 2}}}}}
+    (tmp_path / "machine.yaml").write_text(yaml.safe_dump(machine))
+    monkeypatch.setattr(sys, "platform", "plan9")
+    assert load_config(central).states["classify"].visit_limit == 2
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert load_config(central).states["classify"].visit_limit is None
 
 
 def test_what_a_project_says_outranks_the_central_configurations_platform_settings(tmp_path, monkeypatch):

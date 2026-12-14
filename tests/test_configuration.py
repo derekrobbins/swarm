@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+import yaml
 from pydantic import BaseModel, ValidationError
 
-from driver import INCLUDED, LEAF, Driver, included_configuration
+from driver import INCLUDED, LEAF, Driver, included_configuration, included_machine
 from swarm.config import Limits, ModelServer
 
 PASS = f'"{sys.executable}" -c "pass"'
@@ -38,7 +39,7 @@ CUSTOM_TRIAGE = textwrap.dedent("""\
 
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
-    defaults = included_configuration()
+    defaults = included_machine()
     h.write_project_config({
         "verification": PASS,
         "kinds": ["inquiry", "chore"],
@@ -76,7 +77,7 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
 
 
 def _one_skill_machine(h, skill_text: str, **extra) -> None:
-    defaults = included_configuration()
+    defaults = included_machine()
     h.write_project_config({
         "verification": PASS,
         "facts": {**{f: None for f in defaults["facts"]}, "reply": {"type": "text", "description": "The reply."}},
@@ -215,13 +216,13 @@ UPGRADE_ROUTE = ("the central configuration is now the whole configuration. Move
 
 
 def test_nothing_lies_under_the_central_configuration(h):
-    central = h.home / "config" / "config.yaml"
-    del h.central["states"]
-    del h.central["facts"]
-    h.write_central()
+    machine = h.home / "config" / "machine.yaml"
+    del h.machine["states"]
+    del h.machine["facts"]
+    h.write_machine()
     out = h.cli("status", expect=1)
-    assert out.strip() == f"swarm: {central} lacks facts, states: {UPGRADE_ROUTE}"
-    h.write_central(states=included_configuration()["states"], facts=included_configuration()["facts"])
+    assert out.strip() == f"swarm: {machine} lacks facts, states: a state machine gives its kinds, facts, commands and states"
+    h.write_machine(states=included_machine()["states"], facts=included_machine()["facts"])
     del h.central["limits"]["visit_limit"]
     h.write_central()
     out = h.cli("status", expect=1)
@@ -243,8 +244,64 @@ def test_a_central_file_from_an_earlier_swarm_says_how_to_upgrade_in_one_message
         profiles: {}
         """), encoding="utf-8")
     out = h.cli("status", expect=1)
-    missing = "commands, facts, kinds, limits, module_sources, skill_sources, skills, states, verification, worker_environment"
+    missing = "limits, module_sources, skill_sources, skills, state_machine, verification, worker_environment"
     assert out.strip() == f"swarm: {central} lacks {missing}: {UPGRADE_ROUTE}"
+
+
+# The state machine's own file
+
+
+def test_the_state_machine_is_read_from_the_file_the_configuration_names(h):
+    config = h.home / "config"
+    (config / "flows").mkdir()
+    (config / "machine.yaml").rename(config / "flows" / "main.yaml")
+    h.write_central(state_machine="flows/main.yaml")  # relative to the configuration's directory
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    assert h.path(item)[-1] == "merge"
+    h.write_central(state_machine="{config_dir}/flows/main.yaml")
+    h.cli("status")
+
+
+def test_a_central_configuration_holding_the_state_machine_says_how_to_move_it(h):
+    central = h.home / "config" / "config.yaml"
+    single = {k: v for k, v in h.central.items() if k != "state_machine"}
+    single.update(included_machine())
+    central.write_text(yaml.safe_dump(single, sort_keys=False), encoding="utf-8")
+    out = h.cli("status", expect=1)
+    assert out.strip() == (
+        f"swarm: {central} holds kinds, facts, commands, states, which now belong to the state machine in a file of "
+        f"its own (ADR 0015). Move them to {central.parent}/machine.yaml and add "
+        f'state_machine: "{{config_dir}}/machine.yaml" to {central}, or run `swarm init --force` to copy the '
+        "included configuration and state machine, keeping your files as .bak")
+
+
+def test_the_state_machine_must_name_a_file_not_a_package(h):
+    h.write_central(state_machine="package:swarm_defaults/config/machine.yaml")
+    assert h.cli("status", expect=1).strip() == (
+        "swarm: state_machine names a file, not an installed package's: copy the state machine into your "
+        "configuration directory and name it there (ADR 0015)")
+    h.write_central(state_machine="{project}/m.yaml")
+    assert h.cli("status", expect=1).strip() == (
+        "swarm: state_machine '{project}/m.yaml' names a place Swarm does not know here; it may start from {config_dir}")
+
+
+def test_a_missing_state_machine_file_is_refused_with_its_path(h):
+    machine = h.home / "config" / "machine.yaml"
+    machine.unlink()
+    assert h.cli("status", expect=1).strip() == f"swarm: state_machine names {machine}, which does not exist"
+
+
+def test_a_state_machine_file_holds_only_the_machine(h):
+    machine = h.home / "config" / "machine.yaml"
+    said = (f"swarm: {machine}: verification belong in the configuration, not the state machine, which holds only "
+            "kinds, facts, commands, states and platforms")
+    h.write_machine(verification="x")
+    assert h.cli("status", expect=1).strip() == said
+    del h.machine["verification"]
+    h.write_machine(platforms={sys.platform: {"verification": "x"}})
+    assert h.cli("status", expect=1).strip() == said
 
 
 def test_without_a_configuration_every_command_but_init_says_to_run_init(h):
@@ -455,7 +512,7 @@ def test_a_steps_options_reach_the_harness(h):
 
 
 def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
-    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_machine(states={"classify": {"options": {"agent": "scout"}}})
     h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": None}}}})
     h.script.write(LEAF)
     h.propose()
@@ -464,7 +521,7 @@ def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
 
 
 def test_a_project_drops_every_option_of_a_state_with_null(h):
-    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_machine(states={"classify": {"options": {"agent": "scout"}}})
     h.write_project_config({"verification": PASS, "states": {"classify": {"options": None}}})
     h.script.write(LEAF)
     h.propose()
@@ -547,7 +604,7 @@ def _keys(model: type[BaseModel]) -> set[str]:
 
 def test_every_construct_the_reference_lists_is_one_core_accepts():
     from swarm.actions import REGISTRY
-    from swarm.config import CommandDef, Config, StateDef, Step
+    from swarm.config import MACHINE_KEYS, CommandDef, Config, StateDef, Step
     from swarm.facts import TYPES, Creates, FactDef
     from swarm.machine import CHECK_NAMES
     from swarm.modules.contracts import ALL_TYPES
@@ -557,7 +614,8 @@ def test_every_construct_the_reference_lists_is_one_core_accepts():
     tables = _reference()
     listed = {heading: [row[0].strip("`") for row in rows] for heading, rows in tables.items()}
     expected = {
-        "Top-level keys": _keys(Config) | {"platforms"},
+        "Top-level keys": _keys(Config) - set(MACHINE_KEYS) | {"platforms"},
+        "State machine keys": set(MACHINE_KEYS) | {"platforms"},
         "State keys": _keys(StateDef),
         "Step keys": _keys(Step),
         "Requirements": set(CHECK_NAMES) | {"not", "any"},

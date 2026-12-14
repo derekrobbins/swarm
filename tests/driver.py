@@ -37,6 +37,11 @@ def included_configuration() -> dict[str, Any]:
     return yaml.safe_load((INCLUDED.config / "config.yaml").read_text(encoding="utf-8"))
 
 
+def included_machine() -> dict[str, Any]:
+    """The included state machine, machine.yaml, as written."""
+    return yaml.safe_load((INCLUDED.config / "machine.yaml").read_text(encoding="utf-8"))
+
+
 def verify_file_exists(name: str) -> str:
     """A cross-platform verification command that passes when a file exists."""
     code = f"import pathlib,sys; sys.exit(0 if pathlib.Path({name!r}).exists() else 1)"
@@ -77,6 +82,8 @@ class Driver:
         self.header = copied.splitlines()[0]
         included = yaml.safe_load(copied)
         included.pop("platforms", None)
+        self.machine: dict[str, Any] = yaml.safe_load((self.home / "config" / "machine.yaml").read_text(encoding="utf-8"))
+        self.machine.pop("platforms", None)
         self.central: dict[str, Any] = deep_merge(included, {
             "projects_dir": str(tmp_path / "projects"),
             "model_servers": {"gpu": {"url": "http://model.invalid/v1", "slots": 1}},
@@ -106,6 +113,11 @@ class Driver:
         path = self.home / "config" / "config.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(self.header + "\n" + yaml.safe_dump(self.central, sort_keys=False), encoding="utf-8")
+
+    def write_machine(self, **overrides: Any) -> None:
+        self.machine = deep_merge(self.machine, overrides)
+        path = self.home / "config" / "machine.yaml"
+        path.write_text(yaml.safe_dump(self.machine, sort_keys=False), encoding="utf-8")
 
     def project_folder(self, name: str = "app") -> Path:
         return self.tmp / "projects" / name

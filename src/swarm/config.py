@@ -1,10 +1,13 @@
-"""Configuration: the central file, and each project's .swarm/config.yaml.
+"""Configuration: the central file, the state machine it names, and each project's
+.swarm/config.yaml.
 
 The central configuration is the whole configuration: nothing lies under it, and a setting
-it leaves out is an error, not a value hidden in Swarm's code (ADR 0012). A project's file
-overrides it key by key: mappings merge, lists are replaced whole, so the state machine
-merges per state. A project may not add module sources, profiles, model servers or models
-(ADR 0007).
+it leaves out is an error, not a value hidden in Swarm's code (ADR 0012). The state machine
+(kinds, facts, commands and states) is a file of its own, named by the central file's
+`state_machine` (ADR 0015); each key lives in exactly one of the two. A project's file
+overrides them key by key: mappings merge, lists are replaced whole, so the state machine
+merges per state. A project may not add module sources, profiles, model servers or models,
+nor choose its own state machine (ADR 0007).
 
 Swarm holds no particular state, skill or module: the configuration names where skills and
 modules are found, as directories or as an installed package's directory.
@@ -31,6 +34,8 @@ PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
 PACKAGE_PREFIX = "package:"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
+# The state machine: the keys its own file holds, and the only ones it may.
+MACHINE_KEYS = ("kinds", "facts", "commands", "states")
 
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
 ACTIONS = (
@@ -213,6 +218,7 @@ class Config(_Strict):
     model_servers: dict[str, ModelServer]
     models: dict[str, ModelDecl]
     default_model: str | None
+    state_machine: str
     skill_sources: list[str]
     module_sources: list[str]
     profiles: dict[str, dict[str, dict[str, Any]]]
@@ -346,10 +352,60 @@ def raw_central(central_file: Path) -> dict[str, Any]:
     return _layer(central_file)
 
 
+def machine_file(value: Any, central_file: Path) -> Path:
+    """The file `state_machine` names: a path that may start from {config_dir} or ~, or is
+    relative to the central configuration's directory. Never an installed package's file."""
+    if not isinstance(value, str):
+        raise ConfigError("state_machine must name a file")
+    if value.startswith(PACKAGE_PREFIX):
+        raise ConfigError("state_machine names a file, not an installed package's: copy the state machine into "
+                          "your configuration directory and name it there (ADR 0015)")
+    config_dir = central_file.parent
+    try:
+        path = Path(value.format_map({"config_dir": str(config_dir)})).expanduser()
+    except (KeyError, IndexError, ValueError) as e:
+        raise ConfigError(f"state_machine {value!r} names a place Swarm does not know here; "
+                          "it may start from {config_dir}") from e
+    path = config_dir / path  # an absolute path stays as it is
+    if not path.is_file():
+        raise ConfigError(f"state_machine names {path}, which does not exist")
+    return path
+
+
+def _machine_layer(path: Path) -> dict[str, Any]:
+    """One state machine file, with what it says for this platform merged in. It holds the
+    state machine and nothing else."""
+    data = _layer(path)
+    other = sorted(k for k in data if k not in MACHINE_KEYS)
+    if other:
+        raise ConfigError(f"{path}: {', '.join(other)} belong in the configuration, not the state machine, "
+                          "which holds only kinds, facts, commands, states and platforms")
+    return data
+
+
+def _held(data: dict[str, Any]) -> list[str]:
+    """The state machine's keys a configuration file holds, in their order."""
+    return [k for k in MACHINE_KEYS if k in data]
+
+
 def load_config(central_file: Path, project_folder: Path | None = None) -> Config:
     """The effective configuration: for a project when project_folder is given."""
     raw = raw_central(central_file)
+    held = _held(raw)
+    if held:
+        raise ConfigError(
+            f"{central_file} holds {', '.join(held)}, which now belong to the state machine in a file of its own "
+            f"(ADR 0015). Move them to {central_file.parent}/machine.yaml and add "
+            f'state_machine: "{{config_dir}}/machine.yaml" to {central_file}, or run `swarm init --force` to copy '
+            "the included configuration and state machine, keeping your files as .bak")
     _check_whole(central_file, raw)
+    machine_path = machine_file(raw["state_machine"], central_file)
+    machine = _machine_layer(machine_path)
+    lacking = [k for k in MACHINE_KEYS if k not in machine]
+    if lacking:
+        raise ConfigError(f"{machine_path} lacks {', '.join(lacking)}: "
+                          "a state machine gives its kinds, facts, commands and states")
+    raw = {**raw, **machine}
     if project_folder is not None:
         project_file = project_config_dir(project_folder) / PROJECT_CONFIG_NAME
         project = _layer(project_file)
@@ -387,7 +443,8 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
 def _check_whole(central_file: Path, raw: dict[str, Any]) -> None:
     """Refuse a central file that is not a whole configuration, such as one written for a swarm
     that still had settings of its own under it, with the way to a whole one."""
-    missing = sorted(name for name, field in Config.model_fields.items() if field.is_required() and name not in raw)
+    missing = sorted(name for name, field in Config.model_fields.items()
+                     if field.is_required() and name not in raw and name not in MACHINE_KEYS)
     if missing:
         raise ConfigError(
             f"{central_file} lacks {', '.join(missing)}: the central configuration is now the whole configuration. "
