@@ -128,3 +128,83 @@ def test_a_decomposed_child_is_shown_its_ancestors_findings(h):
     h.run()
     (child,) = [i for i in h.items() if i["parent_id"] == item and i["kind"] == "feature"]
     assert "widgets are blue" in h.runs(child["id"], "expand")[0]["inputs"]
+
+
+# Research rounds
+
+MORE = _request("More", "more about widgets", "web")
+
+
+def test_at_the_round_limit_the_item_goes_on_with_its_requests_recorded_as_unresearched(h):
+    h.script.write({**LEAF, "expand": [_expand("Write hello.txt.", MORE)], "research-web": [NOTHING_FOUND]})
+    item = h.propose()
+    h.run()
+    path = h.path(item)
+    assert path.count("researching") == 5 and path.count("expand") == 6
+    assert path[path.index("grill-arch") - 1] == "expand"
+    assert len(_research_children(h, item)) == 5
+    hist = h.history(item)
+    assert hist["facts"]["unresearched"] == [MORE]
+    (note,) = [e for e in hist["events"] if e["type"] == "note"]
+    assert "limit reached (5)" in note["detail"]
+    assert "research limited" in h.item(item)["marks"]
+    assert "more about widgets" in h.runs(item, "grill-arch")[0]["inputs"]
+
+
+def test_at_the_round_limit_with_no_description_the_item_stalls_at_expand(h):
+    h.script.write({**LEAF, "expand": [_expand("", MORE)], "research-web": [NOTHING_FOUND]})
+    item = h.propose()
+    h.run()
+    status = h.item(item)
+    assert status["stalled"] and status["state"] == "expand"
+    assert "requirements failed for researching, done, conflicts, grill-arch" in status["stalled_reason"]
+
+
+def test_a_research_item_can_raise_a_question_and_its_parent_waits_for_it(h):
+    h.script.write({**LEAF, "expand": [_expand("", CODE), _expand()],
+                    "research-code": [{"result": {"findings": [], "questions": [question("Which notes file?", ["notes.txt", "docs"])]}},
+                                      NOTHING_FOUND],
+                    "consequential": [{"result": {"consequential": True, "consequential_reason": "r"}}]})
+    item = h.propose()
+    h.run()
+    (code,) = _research_children(h, item)
+    (q,) = [i for i in h.items() if i["parent_id"] == code["id"]]
+    assert h.item(item)["state"] == "researching" and not h.item(item)["stalled"]
+    assert h.item(code["id"])["state"] == "questions"
+    assert h.item(q["id"])["state"] == "ask-operator"
+
+    h.answer(q["id"], option=1)
+    h.run()
+    assert h.path(code["id"])[-3:] == ["questions", "research-code", "done"]
+    assert "notes.txt" in h.runs(code["id"], "research-code")[1]["inputs"]
+    assert h.path(item)[2:5] == ["researching", "expand", "grill-arch"]
+
+
+def test_a_stalled_research_item_holds_its_parent_in_researching(h):
+    h.script.write({**LEAF, "expand": [_expand("", WEB), _expand()], "research-web": [{"error": "boom"}]})
+    item = h.propose()
+    h.run()
+    (web,) = _research_children(h, item)
+    assert h.item(web["id"])["stalled"]
+    parent = h.item(item)
+    assert parent["state"] == "researching" and not parent["stalled"]
+
+
+def test_unresearched_is_cleared_when_a_later_expansion_is_within_the_limit(h):
+    from test_constraints import PASS, _constraint
+
+    h.write_project_config({"verification": PASS})  # the constraint's own change adds no hello.txt
+    feature = h.propose()
+    h.script.write({**LEAF, "research-web": [NOTHING_FOUND],
+                    f"expand#{feature}": [_expand("Write hello.txt.", MORE)] * 6 + [_expand()]})
+    h.run()
+    assert "research limited" in h.item(feature)["marks"]
+
+    # A constraint whose plan conflicts sends the feature back to be refined from expansion afresh.
+    constraint = _constraint(h, inflight_plan_conflicts=[feature])
+    h.run()
+    h.operator_merges(constraint)
+    h.run()
+    assert h.path(feature).count("expand") == 7
+    assert "unresearched" not in h.history(feature)["facts"]
+    assert "research limited" not in h.item(feature)["marks"]
