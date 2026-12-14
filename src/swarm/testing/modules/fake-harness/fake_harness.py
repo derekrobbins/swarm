@@ -12,7 +12,7 @@ from typing import Any
 from swarm.testing.script import Script
 
 
-class FakeAgent:
+class FakeHarness:
     def __init__(self, settings: dict[str, Any]):
         self.script = Script(settings["script"])
         self._cancelled: set[str] = set()
@@ -69,5 +69,5 @@ def _call_bridge(request: dict[str, Any], name: str, args: dict[str, Any]) -> An
         return json.loads(resp.read())
 
 
-def create(settings: dict[str, Any]) -> FakeAgent:
-    return FakeAgent(settings)
+def create(settings: dict[str, Any]) -> FakeHarness:
+    return FakeHarness(settings)

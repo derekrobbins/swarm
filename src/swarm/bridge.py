@@ -1,7 +1,7 @@
 """The tool bridge: serves tools that live in Swarm's process to harness workers.
 
 Web search and module-supplied tools run inside the orchestrator, where the modules and
-any credentials are. An harness worker reaches them over a localhost HTTP endpoint with a
+any credentials are. A harness worker reaches them over a localhost HTTP endpoint with a
 token that is valid for one run and only for the tools that run's skill declares, so the
 worker never holds credentials (ADR 0007).
 """
