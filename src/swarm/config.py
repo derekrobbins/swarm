@@ -34,7 +34,7 @@ CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_server
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
 ACTIONS = (
     "wait", "set_facts", "record_change", "verify", "merge_branch", "publish", "await_merge",
-    "send_back", "create_children",
+    "send_back", "create_children", "note",
 )
 
 # Commands that act on Swarm itself rather than on the state machine; configuration

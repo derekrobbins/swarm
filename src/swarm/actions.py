@@ -235,6 +235,18 @@ def _piece(entry: Any) -> Piece:
     return Piece(entry["title"], entry["description"], facts=facts)
 
 
+class Note:
+    """Add `text` to the item's history, as an event of its own."""
+
+    def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
+        if set(settings) != {"text"} or not isinstance(settings["text"], str) or not settings["text"].strip():
+            raise ConfigError(f"{where}: note takes `with: {{text: <words>}}`")
+
+    def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
+        t.db.add_event(t.item.id, "note", settings["text"])
+        return Outcome.CONTINUE
+
+
 def _pull_request_body(t: Transition) -> str:
     row = t.item.row
     lines = [row["request"], "", f"Swarm item {t.item.id}."]
@@ -247,6 +259,6 @@ def _pull_request_body(t: Transition) -> str:
 REGISTRY: dict[str, Action] = {
     "wait": Wait(), "set_facts": SetFacts(), "record_change": RecordChange(), "verify": Verify(),
     "merge_branch": MergeBranch(), "publish": Publish(), "await_merge": AwaitMerge(),
-    "send_back": SendBack(), "create_children": CreateChildren(),
+    "send_back": SendBack(), "create_children": CreateChildren(), "note": Note(),
 }
 assert set(REGISTRY) == set(ACTIONS), "every action named in configuration has an implementation"
