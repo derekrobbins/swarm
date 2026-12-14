@@ -1,0 +1,19 @@
+name: pi
+version: 1.0.0
+description: Agent workers as one-shot, non-interactive Pi processes (facts read from Pi 1.10.0).
+provides:
+  agent: 1
+entry: pi_module.py:create
+settings:
+  command:
+    type: list
+    default: [pi]
+    description: The command that starts Pi. On Windows Pi also needs a bash such as Git Bash.
+  extra_args:
+    type: list
+    default: []
+    description: Arguments added to every Pi command line.
+  max_output_tokens:
+    type: integer
+    default: 16384
+tests: tests

@@ -127,13 +127,13 @@ class CodeHosting(Protocol):
 
 
 class IssueTracking(Protocol):
-    def mirror_item(self, repo: str, item: Data, external_id: str | None) -> Data:
+    def mirror_issue(self, repo: str, item: Data, external_id: str | None) -> Data:
         """Create or update the issue for item. Returns {"external_id": str}."""
         ...
 
 
 class ProjectManagement(Protocol):
-    def mirror_item(self, repo: str, item: Data, columns: list[str], external_id: str | None) -> Data:
+    def mirror_card(self, repo: str, item: Data, columns: list[str], external_id: str | None) -> Data:
         """Place item on the board in the column named after its state. Returns {"external_id": str}."""
         ...
 

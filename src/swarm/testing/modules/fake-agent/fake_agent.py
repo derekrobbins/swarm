@@ -28,13 +28,16 @@ class FakeAgent:
         if "raise" in response:
             raise RuntimeError(response["raise"])
         if "hang" in response:
-            deadline = time.monotonic() + float(response["hang"])
+            # A well-behaved agent ends its own run at the time limit; "stubborn" ignores it,
+            # so Swarm has to end the worker itself.
+            limit = float(response["hang"]) if response.get("stubborn") else float(request.get("time_limit") or response["hang"])
+            deadline = time.monotonic() + min(float(response["hang"]), limit)
             while time.monotonic() < deadline:
                 with self._lock:
                     if request["run_id"] in self._cancelled:
                         return {"ok": False, "error": "cancelled", "log": log}
                 time.sleep(0.01)
-            return {"ok": False, "error": "hung", "log": log}
+            return {"ok": False, "error": f"ended after its time limit of {limit:g}s", "log": log}
         if "error" in response:
             return {"ok": False, "error": response["error"], "log": log}
         wc = Path(request["working_copy"])

@@ -1,0 +1,5 @@
+{"type":"session","version":3,"id":"s4","timestamp":"2026-12-01T00:00:00.000Z","cwd":"/wc"}
+{"type":"tool_execution_start","toolCallId":"c1","toolName":"swarm_report","args":{"answer":42}}
+{"type":"tool_execution_end","toolCallId":"c1","toolName":"swarm_report","result":{"content":[{"type":"text","text":"- answer: expected string, got number"}]},"isError":true}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}

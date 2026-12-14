@@ -111,6 +111,7 @@ class Swarm:
             "request": item["request"], "kind": item["kind"], "impact": item["impact_override"] or item["impact"],
             "state": item["state"], "stalled": bool(item["stalled"]), "stalled_reason": item["stalled_reason"],
             "parent_id": item["parent_id"],
+            "finished": item["state"] in env.config.states and env.state(item["state"]).is_terminal,
         }
         for module_type in (ISSUE_TRACKING, PROJECT_MANAGEMENT):
             if not env.modules.has(module_type):
@@ -119,9 +120,9 @@ class Swarm:
                 module = env.modules.get(module_type)
                 ext = self.db.mirror_id(item_id, module_type)
                 if module_type == ISSUE_TRACKING:
-                    out = module.mirror_item(env.repo_path, data, ext)
+                    out = module.mirror_issue(env.repo_path, data, ext)
                 else:
-                    out = module.mirror_item(env.repo_path, data, list(env.config.states), ext)
+                    out = module.mirror_card(env.repo_path, data, list(env.config.states), ext)
                 self.db.set_mirror_id(item_id, module_type, str(out["external_id"]))
             except Exception as e:
                 self.db.add_event(item_id, "mirror_failed", f"{module_type}: {type(e).__name__}: {e}")

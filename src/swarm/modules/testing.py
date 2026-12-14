@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from swarm.contracts import suite_for
 from swarm.errors import SwarmError
 from swarm.modules.loader import ModuleDir, check_contracts, missing_packages
 from swarm.modules.manifest import read_manifest
@@ -25,7 +24,8 @@ def run_module_tests(path: str, extra_args: list[str] | None = None) -> int:
     if missing:
         print(f"swarm: module {manifest.name!r} needs packages that are not installed: {', '.join(missing)}")
         return 2
-    targets = [str(suite_for(t)) for t in manifest.provides]
+    suites = Path(__file__).resolve().parents[1] / "contracts"
+    targets = [str(suites / f"test_{t}.py") for t in manifest.provides]
     own = module_dir / manifest.tests
     if own.is_dir():
         targets.append(str(own))

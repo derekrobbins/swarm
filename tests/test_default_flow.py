@@ -68,3 +68,22 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     assert classify["runner"] == "model" and classify["server"] == "gpu"
     # A worker sees only the facts its skill declares.
     assert classify["inputs"] == "## request\n\nsay hello"
+
+
+@pytest.mark.parametrize("kind", ["feature", "bug", "constraint", "preference", "project"])
+def test_every_kind_follows_the_same_machine_to_the_operators_merge(h, kind):
+    h.new()
+    h.script.write({**LEAF, "classify": [{"result": {"kind": kind, "impact": 2, "title": kind}}]})
+    item = h.propose(f"a {kind}")
+    h.run()
+    assert h.path(item) == [
+        "classify", "research", "expand", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
+    ]
+
+
+def test_a_proposed_research_question_leaves_at_research(h):
+    h.new()
+    h.script.write({**LEAF, "classify": [{"result": {"kind": "research_question", "impact": 2, "title": "q"}}]})
+    item = h.propose("why is the sky blue?")
+    h.run()
+    assert h.path(item) == ["classify", "research", "done"]

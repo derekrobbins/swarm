@@ -23,13 +23,11 @@ class FakeMirror:
         self.path.write_text(json.dumps(state, indent=1), encoding="utf-8")
         return {"external_id": ext}
 
-    def mirror_item(self, repo: str, item: dict[str, Any], *args: Any) -> dict[str, Any]:
-        # Issue Tracking: (repo, item, external_id); Project Management: (repo, item, columns, external_id)
-        if len(args) == 2:
-            columns, external_id = args
-            return self._update("board", item, external_id, {"column": item["state"], "columns": columns})
-        (external_id,) = args
+    def mirror_issue(self, repo: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
         return self._update("issues", item, external_id, {})
+
+    def mirror_card(self, repo: str, item: dict[str, Any], columns: list[str], external_id: str | None) -> dict[str, Any]:
+        return self._update("board", item, external_id, {"column": item["state"], "columns": columns})
 
 
 def create(settings: dict[str, Any]) -> FakeMirror:

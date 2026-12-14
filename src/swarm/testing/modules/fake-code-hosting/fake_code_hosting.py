@@ -1,4 +1,4 @@
-"""Code Hosting that keeps its state in a JSON file. Tests merge a pull request with merge_pull_request()."""
+"""Code Hosting that keeps its state in a JSON file. A test merges a pull request by setting its "merged" flag."""
 
 from __future__ import annotations
 
@@ -48,13 +48,6 @@ class FakeCodeHosting:
         if pr is None:
             raise LookupError(f"no pull request {pr_id}")
         return bool(pr["merged"])
-
-
-def merge_pull_request(state_file: str | Path, pr_id: str) -> None:
-    path = Path(state_file)
-    state = json.loads(path.read_text(encoding="utf-8"))
-    state["pulls"][pr_id]["merged"] = True
-    path.write_text(json.dumps(state, indent=1), encoding="utf-8")
 
 
 def create(settings: dict[str, Any]) -> FakeCodeHosting:

@@ -8,10 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import FAKES_DIR, LEAF, Harness
-
-sys.path.insert(0, str(FAKES_DIR / "fake-code-hosting"))
-from fake_code_hosting import merge_pull_request  # noqa: E402
+from harness import LEAF, Harness
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -38,7 +35,8 @@ def test_with_code_hosting_there_is_one_pull_request_per_top_level_item_and_its_
     assert h.item(item)["state"] == "merge"
     assert h.history(item)["facts"]["pull_request"]["url"].endswith("/pull/1")
 
-    merge_pull_request(h.hosting_state, "1")
+    hosting["pulls"]["1"]["merged"] = True  # the operator merges the pull request
+    h.hosting_state.write_text(json.dumps(hosting))
     h.run()
     assert h.item(item)["state"] == "done"
 
@@ -92,7 +90,7 @@ def test_agent_workers_are_started_inside_the_sandbox_with_project_configuration
     calls = h.script.calls()
     code = next(c for c in calls if c["context"]["skill"] == "code")
     prefix = code["command_prefix"]
-    assert prefix[0] == "fake-sandbox" and prefix[-1] == "--"
+    assert prefix[1].endswith("run.py") and prefix[-1] == "--"
     assert f"--write={code['working_copy']}" in prefix
     assert f"--write={code['scratch']}" in prefix
     assert f"--ro={Path(code['working_copy']) / '.swarm'}" in prefix

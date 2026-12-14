@@ -1,0 +1,20 @@
+name: searxng
+version: 1.0.0
+description: Web Search through a SearXNG instance the operator hosts.
+provides:
+  web_search: 1
+entry: searxng_module.py:create
+requires: [httpx]
+settings:
+  url:
+    type: string
+    required: true
+    description: Base URL of the SearXNG instance, with the JSON format enabled.
+  timeout:
+    type: number
+    default: 20
+  max_page_chars:
+    type: integer
+    default: 200000
+    description: Fetched pages are cut to this many characters.
+tests: tests

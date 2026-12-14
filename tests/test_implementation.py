@@ -137,9 +137,9 @@ def test_a_failed_worker_is_retried_then_the_item_stalls_and_retry_clears_it(h):
     assert h.item(item)["state"] == "merge"
 
 
-def test_a_worker_past_its_time_limit_is_ended_and_counts_as_a_failure(h):
+def test_swarm_ends_a_worker_that_runs_past_its_time_limit_and_counts_it_as_a_failure(h):
     h.write_central(skills={"expand": {"time_limit": 0.2}})
-    h.script.write({**LEAF, "expand": [{"hang": 30}, {"result": {"description": "d", "unknowns": []}}]})
+    h.script.write({**LEAF, "expand": [{"hang": 30, "stubborn": True}, {"result": {"description": "d", "unknowns": []}}]})
     item = h.propose()
     h.run()
     runs = h.runs(item, "expand")

@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"s3","timestamp":"2026-12-01T00:00:00.000Z","cwd":"/wc"}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"The answer is 42."}],"stopReason":"stop"}}
+{"type":"turn_end","message":{"role":"assistant"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}

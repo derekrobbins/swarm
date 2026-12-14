@@ -11,7 +11,8 @@ being started again by each command. A response is one of:
     {"result": {...}, "files": {p: text}}  agent only: write files into the working copy first
     {"result": ..., "tool_calls": [{"name": n, "args": {...}}]}  agent only: call bridged tools first
     {"error": "message"}                  the worker fails
-    {"hang": seconds}                     the worker runs past its time limit
+    {"hang": seconds}                     the worker runs until its time limit, then fails
+    {"hang": seconds, "stubborn": true}   agent only: ignores its time limit until cancelled
     {"delay": seconds, ...}               wait this long, then act on the rest of the response
     {"raise": "message"}                  the module raises
 
