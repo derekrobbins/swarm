@@ -58,7 +58,6 @@ class Driver:
             "module_sources": ["{defaults}/modules", str(FAKES_DIR)],
             "profiles": {
                 "fake-harness": {"default": {"script": str(self.script.dir)}},
-                "fake-model": {"default": {"script": str(self.script.dir)}},
                 "fake-web-search": {"default": {"pages": {}}},
                 "fake-code-hosting": {"default": {"state": str(self.hosting_state)}},
                 "fake-mirror": {"default": {"state": str(self.mirror_state)}},
@@ -66,7 +65,6 @@ class Driver:
             "modules": {
                 "version_control": {"module": "git"},
                 "harness": {"module": "fake-harness"},
-                "model": {"module": "fake-model"},
                 "web_search": {"module": "fake-web-search"},
                 "sandbox": None,
             },

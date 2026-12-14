@@ -17,15 +17,15 @@ from bench import MACHINE, Bench, git_module
 from swarm.bridge import ToolBridge
 from swarm.errors import Stall
 from swarm.items import ItemContext
-from swarm.modules.contracts import HARNESS, MODEL, VERSION_CONTROL, WEB_SEARCH
+from swarm.modules.contracts import HARNESS, VERSION_CONTROL, WEB_SEARCH
 from swarm.paths import Paths
 from swarm.servers import ServerPool
 from swarm.skills import Skill
 from swarm.workers import Workers, first_servers
 
-JUDGE = Skill(name="judge", path=Path("judge.md"), runs_on="model", instructions="Judge it.", tools=[],
+JUDGE = Skill(name="judge", path=Path("judge.md"), instructions="Judge it.", tools=[],
               time_limit=0.3, working_copy="none")
-LOOK = Skill(name="look", path=Path("look.md"), runs_on="harness", instructions="Look it up.", tools=["search_web"],
+LOOK = Skill(name="look", path=Path("look.md"), instructions="Look it up.", tools=["search_web"],
              time_limit=10, working_copy="base")
 
 MACHINE_WITH_WORK: dict[str, Any] = {
@@ -46,7 +46,7 @@ GOOD = {"ok": True, "result": {"notes": "fine"}, "log": "thought about it"}
 
 
 class Scripted:
-    """A Model or Harness stand-in that gives its replies in order, repeating the last. A reply
+    """A Harness stand-in that gives its replies in order, repeating the last. A reply
     may be a function of the request."""
 
     def __init__(self, *replies: Any):
@@ -95,7 +95,7 @@ class Setup:
 
 def setup_with_model(tmp_path: Path, *replies: Any) -> tuple[Setup, Scripted]:
     model = Scripted(*replies)
-    return Setup(tmp_path, **{MODEL: model}), model
+    return Setup(tmp_path, **{HARNESS: model}), model
 
 
 def test_a_valid_result_is_recorded_and_the_run_is_kept(tmp_path):
@@ -103,7 +103,7 @@ def test_a_valid_result_is_recorded_and_the_run_is_kept(tmp_path):
     s.run()
     assert s.facts == {"notes": "fine"}
     (run,) = s.runs()
-    assert (run["skill"], run["runs_on"], run["outcome"], run["attempt"]) == ("judge", "model", "ok", 1)
+    assert (run["skill"], run["runs_on"], run["outcome"], run["attempt"]) == ("judge", "pi", "ok", 1)
     assert (run["model"], run["server"], run["log"]) == ("m", "gpu", "thought about it")
     (request,) = model.requests
     assert request["instructions"] == "Judge it." and "is it fine?" in request["inputs"]
@@ -154,7 +154,7 @@ def test_a_module_that_returns_no_result_is_a_failed_worker(tmp_path):
     assert [(r["outcome"], r["error"]) for r in s.runs()] == [("failed", "the module returned no result"), ("ok", None)]
 
 
-def test_swarm_ends_a_model_call_that_outlives_its_time_limit(tmp_path):
+def test_swarm_ends_a_worker_that_outlives_its_time_limit(tmp_path):
     def slow(request):
         time.sleep(1.5)
         return GOOD
@@ -255,3 +255,11 @@ def test_a_harness_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path)
         assert not Path(request["working_copy"]).exists()
     finally:
         s.shared.bridge.close()
+
+
+def test_a_skill_without_a_working_copy_runs_through_the_harness_in_its_scratch_directory(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD)
+    s.run()
+    (request,) = harness.requests
+    assert request["working_copy"] == request["scratch"] and Path(request["scratch"]).is_dir()
+    assert request["tools"] == [] and request["bridged_tools"] == [] and request["tool_bridge"] is None

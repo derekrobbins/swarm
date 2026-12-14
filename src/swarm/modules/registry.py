@@ -10,7 +10,7 @@ from swarm.config import Config
 from swarm.errors import ModuleError
 from swarm.machine import ModuleCheck
 from swarm.modules.contracts import (
-    ALL_TYPES, REQUIRED_TYPES, Harness, CodeHosting, IssueTracking, Model, ProjectManagement, Sandbox, SuppliesChecks,
+    ALL_TYPES, REQUIRED_TYPES, Harness, CodeHosting, IssueTracking, ProjectManagement, Sandbox, SuppliesChecks,
     VersionControl, WebSearch,
 )
 from swarm.modules.loader import ModuleDir, discover, load_module
@@ -66,8 +66,6 @@ class ProjectModules:
     def get(self, module_type: Literal["version_control"]) -> VersionControl: ...
     @overload
     def get(self, module_type: Literal["harness"]) -> Harness: ...
-    @overload
-    def get(self, module_type: Literal["model"]) -> Model: ...
     @overload
     def get(self, module_type: Literal["web_search"]) -> WebSearch: ...
     @overload

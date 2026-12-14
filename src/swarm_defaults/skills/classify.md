@@ -1,7 +1,7 @@
 ---
 description: Decide what an item is and how much it matters.
-runs_on: model
 time_limit: 120
+working_copy: none
 ---
 You classify one item of software work that an operator proposed in plain language.
 

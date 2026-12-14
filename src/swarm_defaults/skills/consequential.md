@@ -1,7 +1,7 @@
 ---
 description: Judge whether a question must go to the operator.
-runs_on: model
 time_limit: 120
+working_copy: none
 ---
 You judge one question raised about an item of software work: must the operator settle
 it, or may it be settled without them when independent answers agree?

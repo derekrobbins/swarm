@@ -27,7 +27,7 @@ def _calls(h: Driver, skill: str) -> list[dict]:
 
 CUSTOM_TRIAGE = textwrap.dedent("""\
     ---
-    runs_on: model
+    working_copy: none
     ---
     Triage the request and reply to it.
     """)
@@ -195,7 +195,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
     h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"web_search": {"module": "tickets"}})
     skill = textwrap.dedent("""\
         ---
-        runs_on: harness
+        working_copy: base
         tools: [read_files, lookup_ticket]
         ---
         Label the item.
@@ -214,7 +214,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nruns_on: harness\ntools: [teleport]\n---\nGo.\n"
+    skill = "---\nworking_copy: base\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
@@ -245,7 +245,7 @@ def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
 
 
 def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
-    skill = "---\nruns_on: model\nresult:\n  x: text\n---\nGo.\n"
+    skill = "---\nworking_copy: none\nresult:\n  x: text\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "belongs to the step that runs the skill" in h.cli("run", "--until-idle", expect=1)
 
@@ -269,3 +269,33 @@ def test_a_fact_definition_changes_what_every_worker_writing_it_is_asked_for(h):
 def test_the_old_agent_module_type_is_refused_with_its_new_name(h):
     h.write_central(modules={"agent": {"module": "fake-harness"}})
     assert "the agent module type is now harness" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_the_old_model_module_type_is_refused(h):
+    h.write_central(modules={"model": {"module": "fake-harness"}})
+    assert "the model module type is gone; every worker runs through the harness" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_a_skill_naming_runs_on_is_refused(h):
+    skill = "---\nruns_on: model\nworking_copy: none\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "every worker runs through the harness; remove runs_on" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_skill_with_no_working_copy_may_not_read_or_edit_files(h):
+    skill = "---\nworking_copy: none\ntools: [read_files]\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "no working copy cannot use read_files" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_skill_must_say_whether_it_has_a_working_copy(h):
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\ntools: []\n---\nGo.\n")
+    assert "working_copy" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_history_names_the_harness_that_ran_each_worker(h):
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    runs = h.runs(item)
+    assert runs and {r["runs_on"] for r in runs} == {"fake-harness"}

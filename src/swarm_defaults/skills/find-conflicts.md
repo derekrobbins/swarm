@@ -1,6 +1,5 @@
 ---
 description: Find where a new constraint or preference conflicts with existing code and in-flight work.
-runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: base

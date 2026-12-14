@@ -2,7 +2,7 @@
 
 A state's step names a skill and the facts its worker reads and writes. Everything between
 that and the facts being recorded happens here: choosing the model, taking a model server,
-preparing a working copy, calling the Harness or Model module under a time limit Swarm
+preparing a working copy, calling the Harness module under a time limit Swarm
 enforces itself, validating the result and sending back what was wrong (ADR 0004), trying a
 failed worker again, lending the worker its bridged tools for the length of the run, and
 keeping the history of every run.
@@ -26,7 +26,7 @@ from swarm.errors import Stall
 from swarm.facts import Recording, build_schema, check_result, record_result
 from swarm.items import ItemContext, Lifecycle
 from swarm.modules.contracts import (
-    HARNESS, MODEL, SEARCH_WEB, WEB_SEARCH, HarnessRequest, BridgedTool, ModelRequest, Outcome, SuppliesTools,
+    HARNESS, SEARCH_WEB, WEB_SEARCH, BridgedTool, HarnessRequest, Outcome, SuppliesTools,
 )
 from swarm.paths import Paths
 from swarm.project import ProjectContext
@@ -35,7 +35,7 @@ from swarm.skills import Skill
 from swarm.working_copies import WorkerFailure, WorkingCopies
 
 ToolHandler = Callable[[str, dict[str, Any]], Any]
-Request = TypeVar("Request", bound=ModelRequest)
+Request = TypeVar("Request", bound=HarnessRequest)
 
 
 class Shared(Protocol):
@@ -147,7 +147,7 @@ class Workers:
         feedback: str | None = None
         for _ in range(asks):
             server = self._server(job.model.model.servers)
-            run_id = db.start_run(self.item.id, self.state, skill.name, skill.runs_on, attempt, job.inputs, job.model.name, server)
+            run_id = db.start_run(self.item.id, self.state, skill.name, self._harness_name(), attempt, job.inputs, job.model.name, server)
             try:
                 call = self._call(job, run_id, server, feedback, wc)
             finally:
@@ -192,7 +192,16 @@ class Workers:
     def _call(self, job: _Job, run_id: int, server: str, feedback: str | None, wc: Path | None) -> _Ended:
         config, skill, project = self.project.config, job.skill, self.project
         server_cfg = config.model_servers[server]
-        request: ModelRequest = {
+        grace = config.limits.time_limit_grace
+        harness = project.modules.get(HARNESS)
+        scratch = self.shared.paths.run_dir(run_id)
+        scratch.mkdir(parents=True, exist_ok=True)
+        directory = wc or scratch  # a skill with no working copy starts in its scratch directory
+        bridged, handler = self._bridged_tools(skill, run_id)
+        bridge = self.shared.bridge if bridged else None
+        token = bridge.grant({t["name"] for t in bridged}, handler) if bridge else None
+        module_tools = project.modules.tools()
+        request: HarnessRequest = {
             "run_id": str(run_id),
             "context": {"skill": skill.name, "item_number": self.item.number, "project": project.row["name"], "state": self.state},
             "instructions": skill.instructions,
@@ -202,33 +211,23 @@ class Workers:
             "time_limit": job.model.time_limit,
             "server": {"url": server_cfg.url, "api_key": os.environ.get(server_cfg.api_key["env"]) if server_cfg.api_key else None},
             "model": {"id": job.model.model.id, "context_window": job.model.model.context_window, "thinking": job.model.thinking},
-        }
-        grace = config.limits.time_limit_grace
-        if skill.runs_on == "model":
-            return _call_with_time_limit(project.modules.get(MODEL).call, request, job.model.time_limit, grace, None)
-        assert wc is not None
-        harness = project.modules.get(HARNESS)
-        scratch = self.shared.paths.run_dir(run_id)
-        scratch.mkdir(parents=True, exist_ok=True)
-        bridged, handler = self._bridged_tools(skill, run_id)
-        bridge = self.shared.bridge if bridged else None
-        token = bridge.grant({t["name"] for t in bridged}, handler) if bridge else None
-        module_tools = project.modules.tools()
-        harness_request: HarnessRequest = {
-            **request,
             "tools": [t for t in skill.tools if t != SEARCH_WEB and t not in module_tools],  # those the Harness module provides itself
             "bridged_tools": bridged,
             "tool_bridge": {"url": bridge.url, "token": token} if bridge and token else None,
-            "working_copy": str(wc),
+            "working_copy": str(directory),
             "scratch": str(scratch),
-            "command_prefix": project.sandbox_prefix(wc, [str(scratch)], readable=self._module_files(HARNESS)),
+            "command_prefix": project.sandbox_prefix(directory, [str(scratch)], readable=self._module_files(HARNESS)),
             "environment": worker_environment(config.worker_environment),
         }
         try:
-            return _call_with_time_limit(harness.run, harness_request, job.model.time_limit, grace, harness.cancel)
+            return _call_with_time_limit(harness.run, request, job.model.time_limit, grace, harness.cancel)
         finally:
             if bridge and token:
                 bridge.revoke(token)
+
+    def _harness_name(self) -> str:
+        choice = self.project.config.module_choice(HARNESS)
+        return choice.module if choice else HARNESS
 
     def _module_files(self, module_type: str) -> list[str]:
         """The module's own directory. Its worker must be able to read it, since a module may

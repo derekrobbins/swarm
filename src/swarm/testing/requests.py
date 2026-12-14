@@ -10,27 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from swarm.environment import worker_environment
-from swarm.modules.contracts import HarnessRequest, MirroredItem, ModelRequest
+from swarm.modules.contracts import HarnessRequest, MirroredItem
 
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False,
 }
-
-
-def model_request(url: str = "http://127.0.0.1:9/v1", **changes: Any) -> ModelRequest:
-    """A Model request asking for {"answer": ...} from the model server at url."""
-    request: ModelRequest = {
-        "run_id": "1",
-        "context": {"skill": "contract", "item_number": 1, "project": "contract", "state": "contract"},
-        "instructions": "Answer the question.",
-        "inputs": "## request\n\nWhat is the answer?",
-        "feedback": None,
-        "schema": ANSWER_SCHEMA,
-        "time_limit": 10,
-        "server": {"url": url, "api_key": None},
-        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
-    }
-    return {**request, **changes}  # type: ignore[typeddict-item]
 
 
 def harness_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
@@ -42,7 +26,15 @@ def harness_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
     scratch = tmp_path / "scratch"
     scratch.mkdir(exist_ok=True)
     request: HarnessRequest = {
-        **model_request(instructions="Read README.md and report the answer.", time_limit=30.0),
+        "run_id": "1",
+        "context": {"skill": "contract", "item_number": 1, "project": "contract", "state": "contract"},
+        "instructions": "Read README.md and report the answer.",
+        "inputs": "## request\n\nWhat is the answer?",
+        "feedback": None,
+        "schema": ANSWER_SCHEMA,
+        "time_limit": 30.0,
+        "server": {"url": "http://127.0.0.1:9/v1", "api_key": None},
+        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
         "tools": ["read_files"],
         "bridged_tools": [],
         "tool_bridge": None,

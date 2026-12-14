@@ -1,6 +1,5 @@
 ---
 description: Split an item that is too large into smaller child items.
-runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: base

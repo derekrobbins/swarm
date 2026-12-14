@@ -14,7 +14,6 @@ from typing import Any, Final, NotRequired, Protocol, TypedDict
 
 VERSION_CONTROL: Final = "version_control"
 HARNESS: Final = "harness"
-MODEL: Final = "model"
 WEB_SEARCH: Final = "web_search"
 CODE_HOSTING: Final = "code_hosting"
 ISSUE_TRACKING: Final = "issue_tracking"
@@ -26,7 +25,6 @@ SANDBOX: Final = "sandbox"
 CONTRACT_VERSIONS: dict[str, int] = {
     VERSION_CONTROL: 1,
     HARNESS: 1,
-    MODEL: 1,
     WEB_SEARCH: 1,
     CODE_HOSTING: 1,
     ISSUE_TRACKING: 1,
@@ -34,7 +32,7 @@ CONTRACT_VERSIONS: dict[str, int] = {
     SANDBOX: 1,
 }
 
-REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, MODEL, WEB_SEARCH)
+REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, WEB_SEARCH)
 OPTIONAL_TYPES: tuple[str, ...] = (CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
 ALL_TYPES = REQUIRED_TYPES + OPTIONAL_TYPES
 
@@ -89,7 +87,7 @@ class VersionControl(Protocol):
     def is_merged(self, repository: str, branch: str, into: str) -> bool: ...
 
 
-# Workers: Harness and Model
+# Workers: Harness
 
 
 class RunContext(TypedDict):
@@ -114,20 +112,6 @@ class ModelRef(TypedDict):
     thinking: str | None
 
 
-class ModelRequest(TypedDict):
-    """One worker's job."""
-
-    run_id: str
-    context: RunContext
-    instructions: str  # the skill's instructions
-    inputs: str  # the facts the step reads, rendered as text
-    feedback: str | None  # what was wrong with the worker's previous result, when it is asked again
-    schema: dict[str, Any]  # the JSON Schema the result must match; Swarm validates the result itself
-    time_limit: float  # seconds; the module ends the run at this limit, and Swarm ends it soon after if it does not
-    server: ServerRef
-    model: ModelRef
-
-
 class BridgedTool(TypedDict):
     """A tool that runs in Swarm's process, offered to a harness worker by name."""
 
@@ -150,13 +134,22 @@ class ToolBridgeRef(TypedDict):
     token: str
 
 
-class HarnessRequest(ModelRequest):
+class HarnessRequest(TypedDict):
     """One worker's job as a tool-using session in a working copy."""
 
+    run_id: str
+    context: RunContext
+    instructions: str  # the skill's instructions
+    inputs: str  # the facts the step reads, rendered as text
+    feedback: str | None  # what was wrong with the worker's previous result, when it is asked again
+    schema: dict[str, Any]  # the JSON Schema the result must match; Swarm validates the result itself
+    time_limit: float  # seconds; the module ends the run at this limit, and Swarm ends it soon after if it does not
+    server: ServerRef
+    model: ModelRef
     tools: list[str]  # abstract tool names the module maps to its own tools
     bridged_tools: list[BridgedTool]  # offered to the worker by name, and called through tool_bridge
     tool_bridge: ToolBridgeRef | None  # None when there are no bridged tools
-    working_copy: str  # the worker's process starts in this directory
+    working_copy: str  # the worker's process starts in this directory; a skill with no working copy is given its scratch directory
     scratch: str  # a directory for this run's own files; with the module's own directory, the only place to keep files the worker is pointed at
     command_prefix: list[str]  # command words the worker's process is started behind (a Sandbox's confinement)
     environment: dict[str, str]  # the only variables of the operator's the worker's process may be given
@@ -185,12 +178,6 @@ class Harness(Protocol):
 
     def cancel(self, run_id: str) -> None:
         """End the run with this id promptly; its `run` then returns a failure."""
-        ...
-
-
-class Model(Protocol):
-    def call(self, request: ModelRequest) -> Outcome:
-        """One model call that returns how it ended."""
         ...
 
 

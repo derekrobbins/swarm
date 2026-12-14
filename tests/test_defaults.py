@@ -15,7 +15,7 @@ from swarm.config import default_configuration, defaults_dir, load_config, sourc
 from swarm.errors import ConfigError
 
 PASS = f'"{sys.executable}" -c "pass"'
-SKILL = "---\nruns_on: model\n---\nTriage the request.\n"
+SKILL = "---\nworking_copy: none\n---\nTriage the request.\n"
 
 
 @pytest.fixture

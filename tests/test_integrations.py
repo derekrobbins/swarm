@@ -99,7 +99,8 @@ def test_harness_workers_are_started_inside_the_sandbox_with_project_configurati
     # anywhere, the operator's home included, so the worker is shown the module's directory.
     assert f"--ro={FAKES_DIR / 'fake-harness'}" in prefix
     classify = next(c for c in calls if c["context"]["skill"] == "classify")
-    assert "command_prefix" not in classify  # a direct model call starts no process
+    assert classify["command_prefix"][0] == prefix[0]  # a worker with no working copy is confined too
+    assert f"--write={classify['scratch']}" in classify["command_prefix"] and classify["working_copy"] == classify["scratch"]
 
 
 def test_without_a_sandbox_workers_still_get_only_their_declared_tools(h):

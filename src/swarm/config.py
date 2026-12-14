@@ -293,6 +293,8 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
         raw[key] = {k: v for k, v in (raw.get(key) or {}).items() if v is not None}
     if "agent" in (raw.get("modules") or {}):
         raise ConfigError("the agent module type is now harness")
+    if "model" in (raw.get("modules") or {}):
+        raise ConfigError("the model module type is gone; every worker runs through the harness")
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:

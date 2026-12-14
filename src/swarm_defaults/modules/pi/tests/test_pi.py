@@ -107,3 +107,12 @@ def test_the_module_ends_pi_at_the_time_limit(tmp_path):
 def test_feedback_from_a_rejected_result_reaches_the_prompt(tmp_path):
     _, started, _ = _run(tmp_path, "report", feedback="- answer: missing")
     assert "- answer: missing" in started["argv"][-1]
+
+
+def test_a_skill_with_no_tools_and_no_working_copy_runs_in_scratch(tmp_path):
+    scratch = tmp_path / "scratch"
+    out, started, _ = _run(tmp_path, "report", tools=[], working_copy=str(scratch))
+    assert out["ok"] and out["result"] == {"answer": "42"}
+    assert Path(started["cwd"]).resolve() == scratch.resolve()
+    tools = started["argv"][started["argv"].index("--tools") + 1].split(",")
+    assert tools == ["swarm_report"]

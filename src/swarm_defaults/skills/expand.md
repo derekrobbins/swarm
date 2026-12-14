@@ -1,7 +1,7 @@
 ---
 description: Describe an item's intended behaviour from evidence alone, and request research for what is missing.
-runs_on: model
 time_limit: 900
+working_copy: none
 ---
 You expand one item: turn its request into a full description of the behaviour intended,
 so later work starts from something well defined. You may use only the request, the

@@ -1,4 +1,4 @@
-"""Scripted responses for the fake Harness and Model modules.
+"""Scripted responses for the fake Harness module.
 
 A script directory holds script.json:
 
@@ -8,11 +8,11 @@ and the fakes keep their progress in consumed.json next to it, so a script survi
 being started again by each command. A response is one of:
 
     {"result": {...}}                     a result, valid or not
-    {"result": {...}, "files": {p: text}}  harness only: write files into the working copy first
-    {"result": ..., "tool_calls": [{"name": n, "args": {...}}]}  harness only: call bridged tools first
+    {"result": {...}, "files": {p: text}}  write files into the working copy first
+    {"result": ..., "tool_calls": [{"name": n, "args": {...}}]}  call bridged tools first
     {"error": "message"}                  the worker fails
     {"hang": seconds}                     the worker runs until its time limit, then fails
-    {"hang": seconds, "stubborn": true}   harness only: ignores its time limit until cancelled
+    {"hang": seconds, "stubborn": true}   ignores its time limit until cancelled
     {"delay": seconds, ...}               wait this long, then act on the rest of the response
     {"raise": "message"}                  the module raises
 

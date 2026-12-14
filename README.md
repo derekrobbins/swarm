@@ -181,7 +181,7 @@ The default set as a whole (configuration, skills and modules) is one directory.
 ## Modules
 
 Every external dependency is a module behind a module type: Version Control (git), Harness
-(Pi), Model (any OpenAI-compatible server), Web Search (SearXNG), and optionally Code
+(Pi), Web Search (SearXNG), and optionally Code
 Hosting, Issue Tracking and Project Management (GitHub) and Sandbox (bubblewrap, Linux).
 A module is a directory with a `module.yaml` manifest; the default ones in
 [src/swarm_defaults/modules/](src/swarm_defaults/modules/) are written the same way as

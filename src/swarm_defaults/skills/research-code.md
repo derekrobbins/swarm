@@ -1,6 +1,5 @@
 ---
 description: Establish one research request's facts from this repository.
-runs_on: harness
 tools: [read_files]
 time_limit: 1200
 working_copy: base

@@ -1,6 +1,5 @@
 ---
 description: Raise questions about behaviour, UI, cohesiveness and remaining detail.
-runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: base

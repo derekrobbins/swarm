@@ -77,7 +77,7 @@ def test_research_workers_get_only_their_own_sources_tools(h):
     assert not calls["research-web"]["tools"]
     assert [t["name"] for t in calls["research-web"]["bridged_tools"]] == ["search_web", "fetch_page"]
     assert calls["research-web"]["tool_bridge"]["url"].startswith("http://127.0.0.1:")
-    assert calls["expand"].get("tools") is None  # a direct model call
+    assert calls["expand"]["tools"] == []  # no working copy, no tools
 
 
 def test_only_checked_findings_are_kept_on_a_research_item(h):

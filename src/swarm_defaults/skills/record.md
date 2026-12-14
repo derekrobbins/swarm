@@ -1,6 +1,5 @@
 ---
 description: Draft decision records and glossary entries from settled answers.
-runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: base

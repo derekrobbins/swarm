@@ -71,7 +71,7 @@ def test_tools_are_limited_to_what_each_skill_declares(h):
     for read_only in ("grill-arch", "grill", "spec", "review"):
         assert tools[read_only] == ["read_files"], read_only
     for model_call in ("classify", "expand"):
-        assert tools[model_call] is None, model_call  # a direct model call has no tools
+        assert tools[model_call] == [], model_call  # a worker with no working copy has no tools
 
 
 def test_a_change_touching_project_configuration_is_rejected(h):
