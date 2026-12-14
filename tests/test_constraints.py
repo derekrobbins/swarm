@@ -220,10 +220,12 @@ def test_a_conflict_check_may_not_name_its_own_work(h):
 
 
 def test_send_back_and_create_children_name_facts_of_the_right_types(h):
-    h.write_project_config({"verification": PASS, "states": {"send-back": {"steps": [
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"send-back": {"steps": [
         {"action": "send_back", "with": {"items": "description", "state": "queued"}}]}}})
     assert "items must name a fact of type items" in h.cli("propose", "app", "x", expect=1)
-    h.write_project_config({"verification": PASS, "states": {"spec": {"steps": [
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"spec": {"steps": [
         {"skill": "spec", "reads": ["request"], "writes": ["spec", "small_enough", "size_reason"]},
         {"action": "create_children", "with": {"from": "spec", "via": "children"}}]}}})
     assert "from must name a fact of type text_list" in h.cli("propose", "app", "x", expect=1)

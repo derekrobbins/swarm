@@ -112,9 +112,27 @@ def test_init_force_keeps_the_replaced_configuration_beside_the_copy(home, edito
     kept.write_text("an older backup\n")
     out = swarm("init", "--force")
     assert out.splitlines()[0] == f"Copied the included configuration ({INCLUDED.name} {INCLUDED.version}) to {config}"
-    assert f"Kept the configuration it replaced as {kept}" in out
+    assert f"Kept {central} as {kept}" in out
     assert kept.read_text() == "projects_dir: ~/mine\n"
     assert central.read_text().splitlines()[0] == HEADER
+
+
+def test_init_force_keeps_an_edited_state_machine_beside_the_copy(home, editor):
+    swarm("init")
+    config = home / "config"
+    machine, kept = config / "machine.yaml", config / "machine.yaml.bak"
+    machine.write_text("states: {mine: {}}\n")
+    out = swarm("init", "--force")
+    assert kept.read_text() == "states: {mine: {}}\n"
+    assert machine.read_bytes() == (INCLUDED.config / "machine.yaml").read_bytes()
+    assert f"Kept {machine} as {kept}" in out
+
+
+def test_init_force_keeps_nothing_it_did_not_change(home, editor):
+    swarm("init")
+    out = swarm("init", "--force")
+    assert "Kept" not in out
+    assert list((home / "config").rglob("*.bak")) == []
 
 
 def test_init_force_without_a_configuration_keeps_nothing(home, editor):
@@ -173,6 +191,22 @@ def test_init_diff_shows_what_changed_upstream_without_changing_anything(home, e
     assert "config.yaml" not in out  # unchanged but for the header the copy records
     assert {p: p.read_bytes() for p in config.rglob("*") if p.is_file()} == before
     assert len(opened(editor)) == 1  # only the first init
+
+
+def test_init_diff_compares_the_state_machine_the_configuration_names(home, editor):
+    swarm("init")
+    config = home / "config"
+    (config / "flows").mkdir()
+    moved = config / "flows" / "main.yaml"
+    (config / "machine.yaml").rename(moved)
+    central = config / "config.yaml"
+    central.write_text(central.read_text().replace('state_machine: "{config_dir}/machine.yaml"',
+                                                   'state_machine: "{config_dir}/flows/main.yaml"'))
+    moved.write_text(moved.read_text() + "# mine\n")
+    out = swarm("init", "--diff")
+    assert f"--- {moved}" in out
+    assert "-# mine" in out
+    assert "/dev/null" not in out
 
 
 def test_init_diff_of_an_unchanged_copy_says_so(home, editor):

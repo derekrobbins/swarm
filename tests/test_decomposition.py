@@ -114,8 +114,8 @@ def test_blockers_may_only_point_at_earlier_children(h):
 
 
 def test_an_action_creates_children_from_pieces_with_the_facts_they_carry(h):
-    h.write_project_config({
-        "verification": PASS,
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({
         "facts": {
             "source": {"type": "one_of", "values": ["codebase", "web"]},
             "requests": {"type": "pieces", "carries": ["source"]},

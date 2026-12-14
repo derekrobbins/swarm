@@ -70,6 +70,10 @@ _Avoid_: Guidance, rules file, context doc
 
 ### Flow
 
+**State machine**:
+The definition of how items flow: the kinds an item may be, the facts recorded on items, the states items rest in and the commands the operator uses on them. It is configuration, kept apart from the environment it runs in, such as model servers, modules and profiles.
+_Avoid_: Workflow, pipeline, process
+
 **State**:
 The queue an item rests in, named for the work it is waiting for. An item rests there until something acts on it; being in a state does not by itself mean work is under way.
 _Avoid_: Stage, phase, activity, step (as a synonym)
@@ -223,7 +227,7 @@ _Avoid_: Board, kanban
 ### Configuration
 
 **Central configuration**:
-The operator's own complete configuration, kept in the central configuration directory. Nothing lies under it; a project's configuration merges over it, state by state.
+The operator's own complete configuration, kept in the central configuration directory, together with the state machine it names. Nothing lies under it; a project's configuration and its changes to the state machine merge over it, state by state.
 _Avoid_: Global config, base configuration, user config
 
 **Included configuration**:

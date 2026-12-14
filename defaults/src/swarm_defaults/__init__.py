@@ -1,9 +1,10 @@
 """The default set: an included configuration, the modules it names, and the swarm command.
 
 Swarm's own code never looks for any of this. `main` launches Swarm with this package's
-`config/` directory as the included configuration: `swarm init` copies its config.yaml, its
-skills and its harness's agents into the central configuration directory, and the operator
-edits that copy, which from then on is the whole configuration. Nothing here is read again
+`config/` directory as the included configuration: `swarm init` copies its config.yaml, the
+state machine it names (machine.yaml), its skills and its harness's agents into the central
+configuration directory, and the operator edits that copy, which from then on is the whole
+configuration. Nothing here is read again
 after the copy except the modules under `modules/`, which the configuration names by package
 as `package:swarm_defaults/modules` so that they can be upgraded in place.
 """

@@ -182,7 +182,8 @@ def test_an_endless_loop_stalls_at_the_visit_limit_and_retry_lets_it_continue(h)
 
 
 def test_an_item_with_no_state_it_may_enter_stalls(h):
-    h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill-arch"]}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"expand": {"next": ["grill-arch"]}}})
     h.script.write({**LEAF, "expand": [{"result": {"description": "", "research_requests": []}}]})
     item = h.propose()
     h.run()
