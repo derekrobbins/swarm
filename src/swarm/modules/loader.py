@@ -114,11 +114,25 @@ def validate_profile(md: ModuleDir, profile_name: str, profile: dict[str, Any]) 
         _check_value(where, key, spec, profile[key])
 
 
-def _check_value(where: str, key: str, spec: SettingSpec, value: Any) -> None:
+def validate_options(md: ModuleDir, where: str, options: dict[str, Any]) -> None:
+    """Refuse options the module does not declare, or whose values are of the wrong type."""
+    specs = md.manifest.options
+    unknown = sorted(set(options) - set(specs))
+    if unknown:
+        declared = ", ".join(sorted(specs)) or "none"
+        raise ModuleError(f"{where}: module {md.name!r} has no option {', '.join(unknown)} (it declares: {declared})")
+    for key, value in options.items():
+        _check_value(f"{where}, module {md.name!r}", key, specs[key], value, "option")
+    for key, spec in specs.items():
+        if spec.required and key not in options:
+            raise ModuleError(f"{where}: module {md.name!r} needs option {key!r}")
+
+
+def _check_value(where: str, key: str, spec: SettingSpec, value: Any, noun: str = "setting") -> None:
     if spec.type == "secret":
         if not is_secret_ref(value):
             raise ModuleError(
-                f"{where}: setting {key!r} is a secret; name where it comes from, "
+                f"{where}: {noun} {key!r} is a secret; name where it comes from, "
                 "such as {env: NAME} or {login: NAME}, never the value itself"
             )
         return
@@ -126,9 +140,9 @@ def _check_value(where: str, key: str, spec: SettingSpec, value: Any) -> None:
         return
     expected = _TYPES[spec.type]
     if spec.type in ("integer", "number") and isinstance(value, bool):
-        raise ModuleError(f"{where}: setting {key!r} must be {spec.type}")
+        raise ModuleError(f"{where}: {noun} {key!r} must be {spec.type}")
     if not isinstance(value, expected):
-        raise ModuleError(f"{where}: setting {key!r} must be {spec.type}")
+        raise ModuleError(f"{where}: {noun} {key!r} must be {spec.type}")
 
 
 def resolve_settings(md: ModuleDir, profile: dict[str, Any], environ: Mapping[str, str]) -> dict[str, Any]:

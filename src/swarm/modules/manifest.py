@@ -48,6 +48,7 @@ class Manifest(BaseModel):
     entry: str
     requires: list[str] = Field(default_factory=list)
     settings: dict[str, SettingSpec] = Field(default_factory=dict)
+    options: dict[str, SettingSpec] = Field(default_factory=dict)  # what a step may give a worker's run
     checks: list[CheckSpec] = Field(default_factory=list)
     tools: list[ToolSpec] = Field(default_factory=list)
     tests: str = "tests"
@@ -57,6 +58,14 @@ class Manifest(BaseModel):
     def _name(cls, v: str) -> str:
         if not re.fullmatch(r"[a-z][a-z0-9_-]*", v):
             raise ValueError("module name must be lower case letters, digits, '-' or '_'")
+        return v
+
+    @field_validator("options")
+    @classmethod
+    def _options(cls, v: dict[str, SettingSpec]) -> dict[str, SettingSpec]:
+        secret = sorted(k for k, spec in v.items() if spec.type == "secret")
+        if secret:
+            raise ValueError(f"an option is written in a configuration file, so it cannot be a secret: {', '.join(secret)}")
         return v
 
     @field_validator("provides")

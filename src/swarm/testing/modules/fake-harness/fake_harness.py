@@ -15,6 +15,7 @@ from swarm.testing.script import Script
 class FakeHarness:
     def __init__(self, settings: dict[str, Any]):
         self.script = Script(settings["script"])
+        self.agents: list[str] = settings.get("agents") or []  # when set, the only agent names it accepts
         self._cancelled: set[str] = set()
         self._lock = threading.Lock()
 
@@ -49,6 +50,12 @@ class FakeHarness:
             out = _call_bridge(request, call["name"], call.get("args") or {})
             log += f"\n{call['name']} -> {json.dumps(out)[:200]}"
         return {"ok": True, "result": response.get("result"), "log": log}
+
+    def check_options(self, options: dict[str, Any]) -> list[str]:
+        agent = options.get("agent")
+        if self.agents and agent is not None and agent not in self.agents:
+            return [f"no agent named {agent!r}"]
+        return []
 
     def cancel(self, run_id: str) -> None:
         with self._lock:

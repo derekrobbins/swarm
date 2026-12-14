@@ -37,6 +37,20 @@ def test_a_reported_result_is_returned(subject, tmp_path):
     assert isinstance(out["log"], str)
 
 
+def test_a_request_carrying_options_is_accepted(subject, tmp_path):
+    harness = subject.make("report")
+    options = {k: _example(spec.type) for k, spec in subject.module_dir.manifest.options.items()}
+    out = harness.run(request(tmp_path, options=options))
+    assert out["ok"] is True, out
+    check = getattr(harness, "check_options", None)
+    if check is not None:
+        assert check({}) == []
+
+
+def _example(setting_type: str) -> Any:
+    return {"string": "x", "integer": 1, "number": 1.5, "boolean": True, "list": [], "mapping": {}}[setting_type]
+
+
 def test_a_failed_model_response_is_a_failure_even_if_the_process_exits_cleanly(subject, tmp_path):
     out = subject.make("failure").run(request(tmp_path))
     assert out["ok"] is False

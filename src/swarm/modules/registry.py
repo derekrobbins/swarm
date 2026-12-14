@@ -88,6 +88,10 @@ class ProjectModules:
     def has(self, module_type: str) -> bool:
         return module_type in self._dirs
 
+    def module_dir(self, module_type: str) -> ModuleDir:
+        """The module chosen for a module type: where it is installed and its manifest."""
+        return self._dirs[module_type]
+
     def directory(self, module_type: str) -> Path | None:
         """Where the module chosen for a module type is installed, or None if none is chosen."""
         md = self._dirs.get(module_type)

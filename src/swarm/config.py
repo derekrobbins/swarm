@@ -104,6 +104,7 @@ class Step(_Strict):
     writes: list[str] = Field(default_factory=list)  # the facts the worker returns
     models: list[str] = Field(default_factory=list)  # the models its worker may run on, in order of preference
     thinking: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)  # per-run options its harness declares
 
     @field_validator("models", mode="before")
     @classmethod
@@ -120,6 +121,7 @@ class StateDef(_Strict):
     writes: list[str] = Field(default_factory=list)
     models: list[str] = Field(default_factory=list)
     thinking: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
     next: list[str] = Field(default_factory=list)
     requires: list[Any] = Field(default_factory=list)
     visit_limit: int | None = Field(default=None, ge=1)
@@ -138,10 +140,10 @@ class StateDef(_Strict):
                 raise ValueError("give either steps or skill/action, not both")
             return [Step.model_validate({
                 "skill": self.skill, "action": self.action, "with": self.with_, "reads": self.reads, "writes": self.writes,
-                "models": self.models, "thinking": self.thinking,
+                "models": self.models, "thinking": self.thinking, "options": self.options,
             })]
-        if self.reads or self.writes or self.models or self.thinking:
-            raise ValueError("reads, writes, models and thinking belong on a step")
+        if self.reads or self.writes or self.models or self.thinking or self.options:
+            raise ValueError("reads, writes, models, thinking and options belong on a step")
         return self.steps
 
     @property
@@ -408,8 +410,8 @@ def _check_step(config: Config, where: str, step: Step) -> None:
             raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
         if step.reads or step.writes:
             raise ConfigError(f"{where}: an action takes its facts from `with`, not reads or writes")
-        if step.models or step.thinking:
-            raise ConfigError(f"{where}: action {step.action!r} runs no worker, so it takes no models or thinking")
+        if step.models or step.thinking or step.options:
+            raise ConfigError(f"{where}: action {step.action!r} runs no worker, so it takes no models, thinking or options")
         from swarm.actions import REGISTRY
 
         REGISTRY[step.action].validate(config, f"{where}, action {step.action}", step.with_)

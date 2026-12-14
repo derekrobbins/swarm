@@ -42,6 +42,7 @@ def harness_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
         "scratch": str(scratch),
         "command_prefix": [],
         "environment": worker_environment([]),
+        "options": {},
     }
     return {**request, **changes}  # type: ignore[typeddict-item]
 

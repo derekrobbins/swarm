@@ -390,3 +390,45 @@ def test_history_names_the_harness_that_ran_each_worker(h):
     h.run()
     runs = h.runs(item)
     assert runs and {r["runs_on"] for r in runs} == {"fake-harness"}
+
+
+# Per-run options a harness declares and a step gives (ADR 0014)
+
+
+def test_a_steps_options_reach_the_harness(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {"agent": "scout"}
+    assert _calls(h, "expand")[0]["options"] == {}
+
+
+def test_an_option_the_harness_does_not_declare_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"colour": "red"}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "colour" in out
+
+
+def test_an_option_of_the_wrong_type_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": 3}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "'agent' must be string" in out
+
+
+def test_the_harness_refuses_options_it_cannot_honour_before_anything_runs(h):
+    h.write_central(profiles={"fake-harness": {"default": {"agents": ["scout"]}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "ghost"}}}})
+    h.script.write(LEAF)
+    h.propose()
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "no agent named 'ghost'" in out
+    assert h.script.calls() == []
+
+
+def test_an_action_step_with_options_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {
+        "skill": None, "reads": [], "writes": [], "action": "note", "with": {"text": "x"}, "options": {"agent": "scout"},
+    }}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "runs no worker" in out and "options" in out

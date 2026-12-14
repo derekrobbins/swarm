@@ -9,3 +9,11 @@ settings:
     type: string
     required: true
     description: Directory holding script.json.
+  agents:
+    type: list
+    default: []
+    description: The agent names an option may choose; any name is accepted when this is empty.
+options:
+  agent:
+    type: string
+    description: The agent the worker runs as.

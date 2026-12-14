@@ -68,6 +68,7 @@ class _Job:
     inputs: str
     schema: type[BaseModel]
     writes: list[str]
+    options: dict[str, Any]  # the step's, given to the harness as they are
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ class Workers:
         settings = config.skills.get(skill.name)
         time_limit = (settings.time_limit if settings else None) or skill.time_limit
         schema = build_schema("-".join(step.writes), {name: config.facts[name] for name in step.writes}, config.kinds, config.facts)
-        job = _Job(skill, models, time_limit, self.item.render_inputs(step.reads), schema, step.writes)
+        job = _Job(skill, models, time_limit, self.item.render_inputs(step.reads), schema, step.writes, step.options)
         attempts = config.limits.worker_retries + 1
         error = ""
         for attempt in range(1, attempts + 1):
@@ -231,6 +232,7 @@ class Workers:
             "scratch": str(scratch),
             "command_prefix": project.sandbox_prefix(directory, [str(scratch)], readable=self._module_files(HARNESS)),
             "environment": worker_environment(config.worker_environment),
+            "options": dict(job.options),
         }
         try:
             return _call_with_time_limit(harness.run, request, job.time_limit, grace, harness.cancel)

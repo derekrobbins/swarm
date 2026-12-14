@@ -8,7 +8,7 @@ its configured steps: skills, each run by a worker that writes the facts the ste
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from swarm.actions import REGISTRY, Outcome
 from swarm.errors import ConfigError, Stall
@@ -102,3 +102,23 @@ def validate_project(project: ProjectContext) -> None:
             validate_requirements(step.requires, where=f"state {name!r}", module_checks=project.checks)
             if step.skill and step.skill not in project.skills:
                 raise ConfigError(f"state {name!r} uses skill {step.skill!r}, which does not exist")
+            if step.skill:
+                _check_options(project, name, step.options)
+
+
+def _check_options(project: ProjectContext, state: str, options: dict[str, Any]) -> None:
+    """Refuse a step's options its harness does not declare, or cannot honour."""
+    from swarm.errors import ModuleError
+    from swarm.modules.contracts import HARNESS, ChecksOptions
+    from swarm.modules.loader import validate_options
+
+    try:
+        validate_options(project.modules.module_dir(HARNESS), f"state {state!r}", options)
+    except ModuleError as e:
+        raise ConfigError(str(e)) from e
+    harness = project.modules.get(HARNESS)
+    if options and hasattr(harness, "check_options"):
+        checker = cast(ChecksOptions, harness)
+        problems = checker.check_options(options)
+        if problems:
+            raise ConfigError("; ".join(f"state {state!r}: {p}" for p in problems))

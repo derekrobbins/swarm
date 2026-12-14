@@ -152,6 +152,7 @@ class HarnessRequest(TypedDict):
     scratch: str  # a directory for this run's own files; with the module's own directory, the only place to keep files the worker is pointed at
     command_prefix: list[str]  # command words the worker's process is started behind (a Sandbox's confinement)
     environment: dict[str, str]  # the only variables of the operator's the worker's process may be given
+    options: dict[str, Any]  # the step's options, as given; the manifest declares which a module accepts
 
 
 class Outcome(TypedDict):
@@ -177,6 +178,15 @@ class Harness(Protocol):
 
     def cancel(self, run_id: str) -> None:
         """End the run with this id promptly; its `run` then returns a failure."""
+        ...
+
+
+class ChecksOptions(Protocol):
+    """What a module may also supply when its manifest declares options."""
+
+    def check_options(self, options: Data) -> list[str]:
+        """Every problem with these options; empty if none. Called when a project is
+        checked, before any worker runs."""
         ...
 
 
