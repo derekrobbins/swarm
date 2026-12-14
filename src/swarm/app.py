@@ -333,6 +333,22 @@ class Swarm:
             out.append({"project": p["name"], "folder": p["folder"], "items": items, "error": error})
         return out
 
+    def machine(self, project: str) -> dict[str, Any]:
+        """A project's states and commands in the configuration's order; both empty when the
+        configuration cannot be read."""
+        row = self.project_row(project)
+        try:
+            config = self.project(row["id"]).config
+        except SwarmError:
+            return {"states": [], "commands": []}
+        return {
+            "states": [{"name": n, "terminal": s.is_terminal} for n, s in config.states.items()],
+            "commands": [
+                {"name": n, "help": c.help, "effect": "create" if c.create else "set" if c.set else "move"}
+                for n, c in config.commands.items()
+            ],
+        }
+
     def history(self, ref: str) -> dict[str, Any]:
         item = self.item_row(ref)
         item_id = item["id"]

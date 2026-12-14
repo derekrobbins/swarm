@@ -202,17 +202,19 @@ class _Handler(BaseHTTPRequestHandler):
             projects = web.swarm.status()
             return self._page(200, "Swarm", pages.home(projects), attention=_attention(projects))
         if method == "GET" and (m := re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)):
-            return self._project_or_item(unquote(m[1]), None if m[2] is None else int(m[2]))
+            board = parse_qs(urlsplit(self.path).query).get("view") == ["board"]
+            return self._project_or_item(unquote(m[1]), None if m[2] is None else int(m[2]), board)
         if method == "GET" and path.startswith("/static/"):
             return self._static(path.removeprefix("/static/"))
         self._not_found()
 
-    def _project_or_item(self, name: str, number: int | None) -> None:
+    def _project_or_item(self, name: str, number: int | None, board: bool = False) -> None:
         swarm = self._web.swarm
         try:
             (project,) = swarm.status(name)
             if number is None:
-                return self._page(200, name, pages.project_tree(project), error=project["error"])
+                body = pages.project_board(project, swarm.machine(name)) if board else pages.project_tree(project)
+                return self._page(200, name, body, error=project["error"])
             entry = next((i for i in project["items"] if i["number"] == number), None)
             if entry is None:
                 return self._not_found()

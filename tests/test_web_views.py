@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 
 import pytest
@@ -109,3 +110,33 @@ def test_addresses_that_name_nothing_are_not_found(h, web, path):
 def test_a_project_name_with_dots_and_dashes_has_a_page(h, web):
     h.cli("new", "a.b-c_d")
     assert web.get("/p/a.b-c_d").status == 200
+
+
+def test_the_board_has_one_column_per_state_in_the_machines_order(h, web):
+    page = web.get("/p/app?view=board")
+    assert re.findall(r'id="col-([^"]+)"', page.html) == list(h.machine["states"])
+    assert "empty" in page.classes("col-classify") and "draggable" not in page.html
+    assert "Board" in page.text("views") and "Board" in web.get("/p/app").text("views")
+
+
+def test_every_unfinished_item_is_a_card_in_its_states_column(h, web):
+    item, q = h.waiting_question()
+    page = web.get("/p/app?view=board")
+    column = page.text("col-ask-operator")
+    assert "(1)" in column and f"#{q}" in column and f"↑ #{item}" in column and "needs attention" in column
+    assert "empty" not in page.classes("col-ask-operator")
+    assert page.text(f"item-{item}") in page.text("col-questions")
+
+
+def test_a_terminal_states_column_shows_its_count_and_the_five_most_recent(h, web):
+    for n in range(1, 8):
+        h.cli("reject", h.ref(h.propose(f"request {n}")))
+    column = web.get("/p/app?view=board").text("col-rejected")
+    assert "(7)" in column and "request 7" in column and "request 3" in column and "request 2" not in column
+
+
+def test_the_board_takes_its_columns_from_the_items_when_the_configuration_cannot_be_read(h, web):
+    item, q = h.waiting_question()
+    h.write_project_machine({"states": {"grill": {"next": ["nowhere"]}}})
+    page = web.get("/p/app?view=board")
+    assert page.status == 200 and f"#{q}" in page.text("col-ask-operator")

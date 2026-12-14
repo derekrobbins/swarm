@@ -145,6 +145,11 @@ def _branch(project: str, i: dict[str, Any], children: dict[int | None, list[dic
     return f'<li id="item-{_e(i["number"])}">{_row(project, i)}{nested}</li>'
 
 
+def _views(name: str) -> str:
+    base = _project_url(name)
+    return f'<nav id="views"><a href="{_e(base)}">Tree</a> <a href="{_e(base + "?view=board")}">Board</a></nav>\n'
+
+
 def project_tree(project: dict[str, Any]) -> str:
     """A project's items as a tree under their parents; finished top-level items are collapsed."""
     name = project["project"]
@@ -157,10 +162,37 @@ def project_tree(project: dict[str, Any]) -> str:
     listed = "".join(_branch(name, i, children) for i in open_items)
     finished = "".join(_branch(name, i, children) for i in done)
     return (
-        f"<h2>{_e(name)}</h2>\n"
+        f"<h2>{_e(name)}</h2>\n{_views(name)}"
         f'<ul id="tree">{listed}</ul>\n'
         f'<details id="finished"><summary>Finished ({len(done)})</summary><ul>{finished}</ul></details>'
     )
+
+
+_TERMINAL_SHOWN = 5
+
+
+def _card(project: str, i: dict[str, Any]) -> str:
+    parent = f'<a class="parent" href="{_e(_item_url(project, i["parent_number"]))}">↑ #{_e(i["parent_number"])}</a> ' if i["parent_number"] is not None else ""
+    return f'<article class="card" id="item-{_e(i["number"])}">{parent}{_row(project, i)}</article>'
+
+
+def project_board(project: dict[str, Any], machine: dict[str, Any]) -> str:
+    """A project's items as cards in one column per state; a state the machine lacks but
+    items are in gets a column after the machine's own."""
+    name = project["project"]
+    columns: dict[str, bool] = {s["name"]: s["terminal"] for s in machine["states"]}
+    for i in project["items"]:
+        columns.setdefault(i["state"], False)
+    sections = []
+    for state, terminal in columns.items():
+        here = [i for i in project["items"] if i["state"] == state]
+        shown = sorted(here, key=lambda i: -i["number"])[:_TERMINAL_SHOWN] if terminal else here
+        cards = "".join(_card(name, i) for i in shown)
+        empty = "" if here else " empty"
+        sections.append(
+            f'<section class="column{empty}" id="col-{_e(state)}"><h3>{_e(state)} ({len(here)})</h3>{cards}</section>'
+        )
+    return f'<h2>{_e(name)}</h2>\n{_views(name)}<div id="board">{"".join(sections)}</div>'
 
 
 def _links(project: str, numbers: list[int]) -> str:
