@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 
 from swarm.bridge import FETCH_PAGE_TOOL, SEARCH_WEB_TOOL
 from swarm.config import Config, StateDef
+from swarm.db import now
 from swarm.errors import ConfigError, Stall
 from swarm.findings import check_quote
 from swarm.machine import ItemView, ModuleCheck, passes, route
@@ -302,10 +303,11 @@ class Transition:
                     try:
                         outcome = self.call(skill, run_id, server, decl, thinking, time_limit, inputs, feedback, schema, wc)
                     finally:
+                        ended = now()
                         self.swarm.pool.release(server)
                     if not outcome.get("ok"):
                         last_error = str(outcome.get("error") or "the worker failed")
-                        self.db.end_run(run_id, outcome.get("outcome", "failed"), error=last_error, log=outcome.get("log"))
+                        self.db.end_run(run_id, outcome.get("outcome", "failed"), error=last_error, log=outcome.get("log"), ended_at=ended)
                         failed = True
                         break
                     raw = outcome.get("result")
@@ -314,17 +316,17 @@ class Transition:
                     except ValidationError as e:
                         last_error = _validation_feedback(e)
                         feedback = last_error
-                        self.db.end_run(run_id, "invalid", result=raw, error=last_error, log=outcome.get("log"))
+                        self.db.end_run(run_id, "invalid", result=raw, error=last_error, log=outcome.get("log"), ended_at=ended)
                         continue
                     if after is not None:
                         try:
                             after(parsed, wc, run_id)
                         except WorkerFailure as e:
                             last_error = str(e)
-                            self.db.end_run(run_id, "failed", result=raw, error=last_error, log=outcome.get("log"))
+                            self.db.end_run(run_id, "failed", result=raw, error=last_error, log=outcome.get("log"), ended_at=ended)
                             failed = True
                             break
-                    self.db.end_run(run_id, "ok", result=parsed.model_dump(mode="json"), log=outcome.get("log"))
+                    self.db.end_run(run_id, "ok", result=parsed.model_dump(mode="json"), log=outcome.get("log"), ended_at=ended)
                     return parsed
                 else:
                     raise Stall(f"{skill.name} returned an invalid result {limits.validation_retries + 1} times. {last_error}")

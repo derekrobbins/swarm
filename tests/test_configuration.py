@@ -1,0 +1,238 @@
+"""Configuration, skills and modules: everything about the workflow is configurable and replaceable."""
+
+from __future__ import annotations
+
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from harness import LEAF, Harness
+
+PASS = f'"{sys.executable}" -c "pass"'
+
+
+@pytest.fixture
+def h(tmp_path, monkeypatch) -> Harness:
+    h = Harness(tmp_path, monkeypatch)
+    h.new(verification=PASS)
+    return h
+
+
+def _calls(h: Harness, skill: str) -> list[dict]:
+    return [c for c in h.script.calls() if c["context"]["skill"] == skill]
+
+
+CUSTOM_TRIAGE = textwrap.dedent("""\
+    ---
+    runner: model
+    inputs: [request]
+    result:
+      kind: kind
+      title: title
+      answer: {type: text, description: The answer.}
+    ---
+    Triage the request and answer it.
+    """)
+
+
+def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
+    defaults = ["classify", "research", "expand", "grill-arch", "grill", "resolve", "human", "record",
+                "spec", "children", "code", "review", "merge", "done", "rejected"]
+    h.write_project_config({
+        "verification": PASS,
+        "kinds": ["question", "chore"],
+        "commands": {"propose": {"state": "inbox"}, "research": {"state": "inbox", "kind": "question"}},
+        "done_state": "answered",
+        "rejected_state": "dropped",
+        "states": {
+            **{s: None for s in defaults},
+            "inbox": {"skill": "triage", "next": ["answered", "parked"], "requires": ["no_kind"]},
+            "answered": {"requires": [{"kind_is": "question"}, {"has_fact": "answer"}]},
+            "parked": {"requires": [{"kind_is": "chore"}]},
+            "dropped": {"requires": ["rejected"]},
+        },
+    })
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "triage", CUSTOM_TRIAGE)
+    h.script.write({"triage": [{"result": {"kind": "question", "title": "Q", "answer": "42"}}]})
+    q = h.propose("what is six times seven?")
+    h.script.add(f"triage#{q + 1}", {"result": {"kind": "chore", "title": "C", "answer": "later"}})
+    chore = h.propose("tidy up")
+    h.run()
+    assert h.path(q) == ["inbox", "answered"]
+    assert h.path(chore) == ["inbox", "parked"]
+    assert h.history(q)["facts"]["answer"] == "42"
+    h.cli("reject", str(chore))
+    assert h.item(chore)["state"] == "dropped"
+
+
+def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
+    strict = (Path(__file__).parents[1] / "src" / "swarm" / "skills" / "review.md").read_text()
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
+    h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
+    h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
+    item = h.propose()
+    h.run()
+    assert h.path(item)[-3:] == ["code", "review", "merge"]
+    assert [r["skill"] for r in h.runs(item)][-1] == "strict-review"
+    assert "You strictly review" in _calls(h, "strict-review")[0]["instructions"]
+
+
+def test_a_configuration_change_takes_effect_when_saved_without_merging_anything(h):
+    h.script.write(LEAF)
+    first = h.propose("first")
+    h.run()
+    assert h.path(first)[-1] == "merge"
+    h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill"]}, "grill": {"requires": [{"has_fact": "description"}]}}})
+    second = h.propose("second")
+    h.run()
+    assert "grill-arch" not in h.path(second)
+
+
+def test_skills_are_overridden_centrally_and_then_per_project(h):
+    builtin = (Path(__file__).parents[1] / "src" / "swarm" / "skills" / "classify.md").read_text()
+    h.write_skill(h.home / "config" / "skills", "classify", builtin.replace("You classify", "CENTRAL classify"))
+    h.script.write(LEAF)
+    h.propose("a")
+    h.run()
+    assert _calls(h, "classify")[0]["instructions"].startswith("CENTRAL")
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "classify", builtin.replace("You classify", "PROJECT classify"))
+    h.propose("b")
+    h.run()
+    assert _calls(h, "classify")[1]["instructions"].startswith("PROJECT")
+
+
+def test_each_skill_can_use_its_own_model_with_its_declared_context_window(h):
+    h.write_central(
+        models={"big": {"id": "big-model", "servers": ["gpu"], "context_window": 65536, "thinking": "high"},
+                "small": {"id": "small-model", "servers": ["gpu"], "context_window": 4096}},
+        default_model="big",
+        skills={"classify": {"model": "small", "thinking": "off"}},
+    )
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["model"] == {"id": "small-model", "context_window": 4096, "thinking": "off"}
+    assert _calls(h, "expand")[0]["model"] == {"id": "big-model", "context_window": 65536, "thinking": "high"}
+    assert h.runs(item, "classify")[0]["model"] == "small"
+
+
+def test_a_model_servers_key_comes_from_where_the_configuration_names_and_never_from_the_file(h, monkeypatch):
+    monkeypatch.setenv("GPU_KEY", "sekrit")
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"env": "GPU_KEY"}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["server"] == {"url": "http://a.invalid", "api_key": "sekrit"}
+    assert "sekrit" not in (h.home / "config" / "config.yaml").read_text()
+
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": "sekrit"}})
+    assert "never the key itself" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_module_secret_must_name_its_source(h, tmp_path):
+    mod = _module(tmp_path, "keyed-search", provides="web_search", settings={"token": {"type": "secret"}})
+    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+                    modules={"web_search": {"module": "keyed-search"}},
+                    profiles={"keyed-search": {"default": {"token": "plain-text"}}})
+    assert "never the value itself" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_an_invalid_requirement_is_refused_before_anything_runs(h):
+    h.propose()
+    h.write_project_config({"verification": PASS, "states": {"expand": {"requires": ["is_shiny"]}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "unknown check 'is_shiny'" in out
+    assert h.items()[0]["state"] == "classify"  # status still works; nothing ran
+
+
+def test_a_state_naming_a_missing_skill_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"expand": {"skill": "nonexistent"}}})
+    assert "uses skill 'nonexistent', which does not exist" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_project_cannot_add_module_sources_or_profiles(h):
+    h.write_project_config({"module_sources": ["/tmp/evil"]})
+    assert "may only be set in the central configuration" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_a_module_with_a_mismatched_contract_is_refused_at_startup(h, tmp_path):
+    mod = _module(tmp_path, "old-search", provides="web_search", contract=7)
+    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+                    modules={"web_search": {"module": "old-search"}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "implements web_search contract 7, but this Swarm speaks contract 1" in out
+
+
+def test_missing_packages_are_reported_not_installed(h, tmp_path):
+    mod = _module(tmp_path, "needy-search", provides="web_search", requires=["surely_not_installed_pkg"])
+    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)],
+                    modules={"web_search": {"module": "needy-search"}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "needs packages that are not installed: surely_not_installed_pkg" in out
+
+
+def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp_path):
+    mod = _module(
+        tmp_path, "tickets", provides="web_search",
+        checks=[{"name": "has_label", "args": ["label"]}],
+        tools=[{"name": "lookup_ticket", "description": "Look up a ticket.", "parameters": {"type": "object", "properties": {"id": {"type": "string"}}}}],
+        code=textwrap.dedent("""\
+            class Tickets:
+                def __init__(self, settings): pass
+                def search(self, query, limit): return []
+                def fetch(self, url): return {"url": url, "content": ""}
+                def check(self, name, item, arg): return arg in (item["facts"].get("labels") or [])
+                def call_tool(self, name, args): return {"ticket": args["id"], "status": "open"}
+            def create(settings): return Tickets(settings)
+            """),
+    )
+    h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)], modules={"web_search": {"module": "tickets"}})
+    skill = textwrap.dedent("""\
+        ---
+        runner: agent
+        tools: [read_files, lookup_ticket]
+        inputs: [request]
+        result:
+          labels: text_list
+        ---
+        Label the item.
+        """)
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "label", skill)
+    h.write_project_config({"verification": PASS, "states": {
+        "classify": {"skill": "label", "next": ["urgent", "rejected"]},
+        "urgent": {"requires": [{"tickets.has_label": "urgent"}]},
+    }})
+    h.script.write({"label": [{"tool_calls": [{"name": "lookup_ticket", "args": {"id": "T-1"}}], "result": {"labels": ["urgent"]}}]})
+    item = h.propose("fix the outage")
+    h.run()
+    assert h.path(item) == ["classify", "urgent"]
+    (run,) = h.runs(item, "label")
+    assert 'lookup_ticket -> {"result": {"ticket": "T-1", "status": "open"}}' in run["log"]
+
+
+def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
+    skill = "---\nrunner: agent\ntools: [teleport]\nresult:\n  x: text\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
+
+
+def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, settings: dict | None = None,
+            requires: list[str] | None = None, checks: list | None = None, tools: list | None = None,
+            code: str | None = None) -> Path:
+    import yaml
+
+    d = tmp_path / "mods" / name
+    d.mkdir(parents=True)
+    manifest = {"name": name, "version": "0.1.0", "provides": {provides: contract}, "entry": "mod.py:create",
+                "settings": settings or {}, "requires": requires or [], "checks": checks or [], "tools": tools or []}
+    (d / "module.yaml").write_text(yaml.safe_dump(manifest))
+    (d / "mod.py").write_text(code or textwrap.dedent("""\
+        class M:
+            def __init__(self, settings): pass
+            def search(self, query, limit): return []
+            def fetch(self, url): return {"url": url, "content": ""}
+        def create(settings): return M(settings)
+        """))
+    return d

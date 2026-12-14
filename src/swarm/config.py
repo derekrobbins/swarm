@@ -33,13 +33,13 @@ class _Strict(BaseModel):
 
 class ModelServer(_Strict):
     url: str
-    api_key: dict[str, str] | None = None
+    api_key: Any = None
     slots: int = Field(default=1, ge=1)
 
     @field_validator("api_key")
     @classmethod
-    def _secret(cls, v: dict[str, str] | None) -> dict[str, str] | None:
-        if v is not None and (len(v) != 1 or next(iter(v)) not in ("env", "login")):
+    def _secret(cls, v: Any) -> dict[str, str] | None:
+        if v is not None and (not isinstance(v, dict) or len(v) != 1 or next(iter(v)) not in ("env", "login")):
             raise ValueError("api_key names where the key comes from, such as {env: NAME}; never the key itself")
         return v
 
@@ -209,6 +209,8 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
         if bad:
             raise ConfigError(f"{project_file}: {', '.join(bad)} may only be set in the central configuration")
         raw = deep_merge(raw, project)
+    # A state set to null is removed, so a configuration can replace the machine.
+    raw["states"] = {k: v for k, v in (raw.get("states") or {}).items() if v is not None}
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:

@@ -404,10 +404,11 @@ class Db:
             (item_id, state, skill, runner, model, server, attempt, inputs, now()),
         )
 
-    def end_run(self, run_id: int, outcome: str, result: Any = None, error: str | None = None, log: str | None = None) -> None:
+    def end_run(self, run_id: int, outcome: str, result: Any = None, error: str | None = None,
+                log: str | None = None, ended_at: str | None = None) -> None:
         self.x(
             "UPDATE runs SET ended_at=?, outcome=?, result=?, error=?, log=? WHERE id=?",
-            (now(), outcome, _dump(result), error, log, run_id),
+            (ended_at or now(), outcome, _dump(result), error, log, run_id),
         )
 
     def add_event(self, item_id: int, kind: str, detail: str | None = None) -> None:
