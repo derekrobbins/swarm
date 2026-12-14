@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import struct
+import subprocess
 import sys
 import time
 
+import httpx
 import pytest
 
 from driver import Driver
@@ -79,3 +82,49 @@ def test_with_a_token_every_page_needs_the_sign_in(h):
         assert home.status == 200 and home.has("projects")
         cookie = web.last_set_cookie
         assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "s3cret" not in cookie
+
+
+@pytest.fixture
+def taken():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        yield s.getsockname()[1]
+
+
+def test_run_refuses_to_start_when_the_port_cannot_be_opened(h, taken):
+    h.write_central(web={"host": "127.0.0.1", "port": taken})
+    assert f"swarm: cannot serve the web UI on 127.0.0.1:{taken}: " in h.cli("run", expect=1)
+
+
+def test_run_until_idle_serves_no_web_ui(h, taken):
+    h.write_central(web={"host": "127.0.0.1", "port": taken})
+    h.cli("run", "--until-idle")
+
+
+def test_run_refuses_to_start_without_the_tokens_variable(h, taken, monkeypatch):
+    monkeypatch.delenv("SWARM_WEB_TOKEN", raising=False)
+    h.write_central(web={"host": "0.0.0.0", "port": taken, "token": {"env": "SWARM_WEB_TOKEN"}})
+    assert "web: token comes from the environment variable SWARM_WEB_TOKEN, which is not set" in h.cli("run", expect=1)
+
+
+def test_swarm_run_serves_the_web_ui_until_it_is_stopped(h):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    h.write_central(web={"host": "127.0.0.1", "port": port})
+    run = subprocess.Popen([sys.executable, "-m", "swarm.cli", "run"], stdout=subprocess.PIPE, text=True,
+                           env={**os.environ, "SWARM_HOME": str(h.home)})
+    try:
+        assert run.stdout is not None
+        assert run.stdout.readline().strip() == f"Web UI: http://127.0.0.1:{port}/"
+        assert httpx.get(f"http://127.0.0.1:{port}/").status_code == 200
+    finally:
+        run.terminate()
+        try:
+            run.wait(10)
+        except subprocess.TimeoutExpired:
+            run.kill()
+            run.wait()
+    with pytest.raises(httpx.ConnectError):
+        httpx.get(f"http://127.0.0.1:{port}/")

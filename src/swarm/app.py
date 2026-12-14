@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import threading
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from swarm.bridge import ToolBridge
 from swarm.config import (
@@ -26,6 +27,9 @@ from swarm.paths import Paths, default_paths
 from swarm.servers import ServerPool
 from swarm.skills import load_skills
 from swarm.working_copies import remove_working_copies_under, repository_working_copies
+
+if TYPE_CHECKING:
+    from swarm.web import WebServer
 
 PROJECT_CONFIG_TEMPLATE = """\
 # Project configuration for Swarm. Keys here override the central configuration key by
@@ -345,7 +349,30 @@ class Swarm:
     def run(self, until_idle: bool = False) -> None:
         from swarm.orchestrator import Orchestrator
 
-        Orchestrator(self).run(until_idle=until_idle)
+        server = None if until_idle else self._web_server()
+        try:
+            if server is not None:
+                server.start()
+                print(f"Web UI: {server.url}/", flush=True)
+            Orchestrator(self).run(until_idle=until_idle)
+        finally:
+            if server is not None:
+                server.close()
+
+    def _web_server(self) -> WebServer | None:
+        """The web UI the central configuration asks for, or None. Built from the validated
+        configuration, so a wildcard host always has its token."""
+        web = load_config(self.paths.config_file).web
+        if web is None:
+            return None
+        from swarm.web import WebServer
+
+        token = None
+        if web.token is not None:
+            token = os.environ.get(web.token["env"])
+            if not token:
+                raise SwarmError(f"web: token comes from the environment variable {web.token['env']}, which is not set")
+        return WebServer(self, web.host, web.port, token)
 
 
 def _delete(directory: Path) -> str | None:
