@@ -29,7 +29,7 @@ A score on an item saying how much it matters, which decides what gets picked up
 _Avoid_: Priority, severity
 
 **Decomposition**:
-Splitting an item that is too large into child items, each with its own state. Only items with no children are implemented directly.
+Splitting an item that is too large into child items, each with its own state. Only items that were not decomposed are implemented directly; research items do not count.
 _Avoid_: Breakdown, splitting
 
 **Integration branch**:
@@ -135,15 +135,23 @@ _Avoid_: Daemon, scheduler, runner
 ### Default flow
 
 **Research**:
-The work of establishing facts an item depends on, from the codebase or the web. Nothing may rest on what a model remembers from training.
+The work of establishing facts an item depends on, from either the codebase or the web. Nothing may rest on what a model remembers from training. Each piece of research is its own item, a child of the item that requested it.
 _Avoid_: Investigation, discovery
+
+**Research request**:
+What expansion asks to have established for an item, why, and whether the codebase or the web is the source. Each request becomes one research item.
+_Avoid_: Unknown, research task
+
+**Research round**:
+One batch of research items an item waits for between two expansions. An item has a limited number of rounds; requests still outstanding at the limit are recorded on it as unresearched.
+_Avoid_: Iteration, pass
 
 **Finding**:
 A claim established by research, together with its source and a verbatim quote from that source. A finding whose quote cannot be found in its source is discarded.
 _Avoid_: Insight, note, answer
 
 **Expansion**:
-The work of turning a terse request into a full description of the intended behaviour.
+The work of turning a terse request into a full description of the intended behaviour, built only from the request, findings and settled answers. Each expansion also makes the research requests for what is still missing, so expansion and research alternate until expansion needs nothing more.
 _Avoid_: Elaboration, refinement
 
 **Architecture grilling**:
