@@ -111,11 +111,12 @@ class MergeBranch:
 
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
         copies, vc, repository = t.working_copies, t.project.vc, t.project.repository_path
-        integ, leaf = copies.ensure_integration_branch(), copies.leaf
-        if not vc.branch_exists(repository, leaf):
-            raise Stall(f"there is no branch {leaf} to merge")
-        result = vc.merge(repository, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.number}: {item_label(t.item.row, 60)}")
-        vc.delete_branch(repository, leaf)
+        with copies.integration_lock():  # a sibling may be merging into the same branch
+            integ, leaf = copies.ensure_integration_branch(), copies.leaf
+            if not vc.branch_exists(repository, leaf):
+                raise Stall(f"there is no branch {leaf} to merge")
+            result = vc.merge(repository, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.number}: {item_label(t.item.row, 60)}")
+            vc.delete_branch(repository, leaf)
         if result["merged"]:
             t.db.set_fact(t.item.id, settings["conflicts"], None)
             t.db.set_fact(t.item.id, settings["merged"], True)
