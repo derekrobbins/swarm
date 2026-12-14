@@ -96,6 +96,14 @@ def _names(v: Any) -> Any:
     return [v] if isinstance(v, str) else v
 
 
+def _given_options(v: Any) -> Any:
+    """An option set to null is not given, so a configuration can unset one it merges over;
+    options set to null are none."""
+    if v is None:
+        return {}
+    return {k: value for k, value in v.items() if value is not None} if isinstance(v, dict) else v
+
+
 class Step(_Strict):
     skill: str | None = None
     action: str | None = None
@@ -111,6 +119,11 @@ class Step(_Strict):
     @classmethod
     def _one_model(cls, v: Any) -> Any:
         return _names(v)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v: Any) -> Any:
+        return _given_options(v)
 
 
 class StateDef(_Strict):
@@ -133,6 +146,11 @@ class StateDef(_Strict):
     @classmethod
     def _one_model(cls, v: Any) -> Any:
         return _names(v)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v: Any) -> Any:
+        return _given_options(v)
 
     def work(self) -> list[Step]:
         """The state's steps, with the one-step shorthand expanded."""
@@ -258,6 +276,8 @@ def _layer(path: Path) -> dict[str, Any]:
         raise ConfigError(f"{path}: platforms must be a mapping from a platform's name to its settings")
     for name, settings in platforms.items():
         if sys.platform.startswith(str(name)):
+            if not isinstance(settings or {}, dict):
+                raise ConfigError(f"{path}: platforms: {name} must be a mapping of the settings for that platform")
             data = deep_merge(data, settings or {})
     return data
 
@@ -298,7 +318,7 @@ def _package_dir(source: str) -> Path:
     name, _, rest = source.removeprefix(PACKAGE_PREFIX).partition("/")
     try:
         spec = importlib.util.find_spec(name)
-    except (ModuleNotFoundError, ValueError) as e:
+    except (ImportError, ValueError) as e:
         raise ConfigError(f"source {source!r}: no installed package {name!r}") from e
     if spec is None:
         raise ConfigError(f"source {source!r}: no installed package {name!r}")
@@ -329,6 +349,7 @@ def raw_central(central_file: Path) -> dict[str, Any]:
 def load_config(central_file: Path, project_folder: Path | None = None) -> Config:
     """The effective configuration: for a project when project_folder is given."""
     raw = raw_central(central_file)
+    _check_whole(central_file, raw)
     if project_folder is not None:
         project_file = project_config_dir(project_folder) / PROJECT_CONFIG_NAME
         project = _layer(project_file)
@@ -340,21 +361,38 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
     for key in ("states", "facts", "commands"):
         if isinstance(raw.get(key), dict):
             raw[key] = {k: v for k, v in raw[key].items() if v is not None}
-    if "agent" in (raw.get("modules") or {}):
+    where = project_folder or central_file
+    modules = raw.get("modules") or {}
+    if not isinstance(modules, dict):
+        raise ConfigError(f"configuration for {where}: modules must be a mapping from a module type to its module")
+    if "agent" in modules:
         raise ConfigError("the agent module type is now harness")
-    if "model" in (raw.get("modules") or {}):
+    if "model" in modules:
         raise ConfigError("the model module type is gone; every worker runs through the harness")
     for key in ("skill_sources", "module_sources"):
-        for source in raw.get(key) or []:
+        sources = raw.get(key) or []
+        if not isinstance(sources, list):
+            raise ConfigError(f"configuration for {where}: {key} must be a list of sources")
+        for source in sources:
             if isinstance(source, str):
                 check_source(source)
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:
-        where = project_folder or central_file
         raise ConfigError(f"configuration for {where} is invalid: {e}") from e
     validate_config(config)
     return config
+
+
+def _check_whole(central_file: Path, raw: dict[str, Any]) -> None:
+    """Refuse a central file that is not a whole configuration, such as one written for a swarm
+    that still had settings of its own under it, with the way to a whole one."""
+    missing = sorted(name for name, field in Config.model_fields.items() if field.is_required() and name not in raw)
+    if missing:
+        raise ConfigError(
+            f"{central_file} lacks {', '.join(missing)}: the central configuration is now the whole configuration. "
+            "Move this file aside, run `swarm init` to copy the included configuration, then re-apply your own "
+            "settings (such as model_servers, models, default_model, modules and profiles) to the new copy")
 
 
 def validate_config(config: Config) -> None:

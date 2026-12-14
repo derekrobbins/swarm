@@ -76,6 +76,11 @@ def test_a_source_naming_an_unknown_package_is_refused(h):
     assert "no installed package 'no_such_package'" in h.cli("run", "--until-idle", expect=1)
     with pytest.raises(ConfigError, match=r"source 'package:/modules': no installed package ''"):
         source_dirs(["package:/modules"])
+    with pytest.raises(ConfigError, match=r"source 'package:.x/y': no installed package '.x'"):
+        source_dirs(["package:.x/y"])
+    h.write_central(module_sources=["package:.x/y"])
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "no installed package '.x'" in out and "Traceback" not in out
 
 
 def test_a_package_source_must_name_a_package_installed_as_a_directory(tmp_path, monkeypatch):

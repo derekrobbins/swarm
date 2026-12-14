@@ -274,16 +274,19 @@ def test_dispatch_agent_runs_one_subagent_at_a_time_with_its_own_tools(tmp_path)
            "SWARM_PI_COMMAND": json.dumps([sys.executable, str(child), str(log)])}
     ran = subprocess.run(
         [node, str(HERE / "run_extension.mjs"), str(HERE.parent / "swarm-extension.js"), "dispatch_agent",
-         json.dumps({"agent": "scout", "task": "look"}), json.dumps({"agent": "fixer", "task": "fix"})],
+         json.dumps({"agent": "scout", "task": "look"}), json.dumps({"agent": "fixer", "task": "@notes.md fix"})],
         env=env, cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert ran.returncode == 0, ran.stderr
     results = [json.loads(line) for line in ran.stdout.splitlines()]
-    assert [r["content"][0]["text"] for r in results] == ["done: look", "done: fix"]
+    assert len(results) == 2
     first, second = sorted((json.loads(line) for line in log.read_text().splitlines()), key=lambda c: c["start"])
     assert first["end"] <= second["start"], "two subagents ran at once"
-    by_task = {c["argv"][-1]: c["argv"] for c in (first, second)}
-    for task, prompt, tools in [("look", "You look around.", "read"), ("fix", "You fix things.", "read,bash")]:
-        argv = by_task[task]
+    for result, call, task, prompt, tools in [(results[0], first, "look", "You look around.", "read"),
+                                              (results[1], second, "@notes.md fix", "You fix things.", "read,bash")]:
+        argv = call["argv"]
+        # Pi reads a message starting with @ as a file to include, even after --: the task never starts one.
+        assert not argv[-1].startswith("@") and argv[-1].endswith(task)
+        assert result["content"][0]["text"] == "done: " + argv[-1]
         assert argv[argv.index("--tools") + 1] == tools
         assert argv[argv.index("--system-prompt") + 1] == prompt
 

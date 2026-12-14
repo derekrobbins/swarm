@@ -55,7 +55,8 @@ The copy is yours, and nothing upstream changes it. Its first line records which
 `swarm-defaults` it came from; `swarm init --diff` shows, file by file, what the installed
 version would change in it, without changing anything. `swarm init --force` copies the
 included files again over the ones already there and leaves any file of your own, such as
-an extra skill or agent, alone. When `config.yaml` already exists, `swarm init` only opens it.
+an extra skill or agent, alone; it keeps the `config.yaml` it replaces as `config.yaml.bak`.
+When `config.yaml` already exists, `swarm init` only opens it.
 
 ## Configure
 
@@ -133,7 +134,7 @@ another terminal (`retry`, `answer`, `impact`). `swarm history <item>` shows the
 item afterwards, with each worker's full log.
 
 ```text
-14:02:07  myapp #1  classify started on desk with qwen (model, attempt 1)
+14:02:07  myapp #1  classify started on desk with qwen (pi, attempt 1)
 14:02:09  myapp #1  classify ok after 2.1s
 14:02:09  myapp #1  classify -> expand (after classify)
 14:02:31  myapp #1  expand -> researching (after expand)
@@ -245,7 +246,10 @@ freed on any of them. Without `models`, the skill's entry under `skills:` choose
 what the configured harness's manifest declares a step may choose: Pi's is `agent`, and
 without one the worker has only the skill's instructions. Swarm checks the options against
 the manifest, and the harness checks them (Pi: that each named agent and its subagents
-exist and are well formed) when a project is checked, before any worker runs.
+exist and are well formed) when a project is checked, before any worker runs. Options are
+given to the harness as written. A project's `.swarm/config.yaml` unsets an option the
+central configuration gives a state with `null` (`options: {agent: null}`), or all of them
+with `options: null`.
 
 ### The copy is the whole configuration
 
@@ -255,6 +259,18 @@ and `swarm module-test` refuses to run. A configuration file may also say what d
 one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
 over the same file's top-level settings, so change a setting it sets there. A project's
 `.swarm/config.yaml` still merges over the whole central file.
+
+### Upgrading from an earlier swarm
+
+An earlier swarm kept its own settings under the central file, so a central file written for
+it lacks most of what is now required, and every command but `swarm init` refuses it, naming
+what it lacks. Move the file aside, run `swarm init` to copy the included configuration, then
+re-apply your own settings to the new copy: `model_servers`, `models`, `default_model`, your
+`modules` and `profiles`, and anything else you had changed. (`swarm init --force` does the
+first two steps at once, keeping the old file as `config.yaml.bak`.) A project's own skills
+lose `runs_on`, since every worker now runs through the harness: give a former model skill
+`working_copy: none` and any other `working_copy: base`, and give each a `time_limit`, which
+used to default to 600 seconds and must now be set.
 
 ## Modules
 
@@ -561,7 +577,7 @@ A module is a directory with a `module.yaml`:
 | Key | What it says |
 | --- | --- |
 | `type` | One of the setting types. |
-| `default` | Its value when a profile leaves it out. |
+| `default` | Its value when a profile leaves it out. Settings only: an option is given as written. |
 | `required` | Whether a profile must give it. |
 | `description` | What it does. |
 
@@ -575,7 +591,7 @@ A module is a directory with a `module.yaml`:
 | `boolean` | True or false. |
 | `list` | A list. |
 | `mapping` | A mapping. |
-| `path` | A file or directory path, which may start from `{config_dir}` or `~`, resolved before the module sees it. |
+| `path` | A file or directory path, which may start from `{config_dir}` or `~`, resolved before the module sees it. Settings only. |
 | `secret` | Where a secret comes from, `{env: NAME}` or `{login: NAME}`, never the value. Settings only. |
 
 ## Develop

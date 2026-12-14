@@ -61,6 +61,22 @@ def test_the_orchestrator_refuses_to_start_when_the_configured_sandbox_is_unavai
     assert h.runs(item) == []
 
 
+def test_the_unavailable_sandbox_message_says_where_to_turn_it_off_and_following_it_works(h):
+    # Set for this platform, as the included configuration sets it: the top level cannot undo it.
+    h.write_central(platforms={sys.platform: {"modules": {"sandbox": {"module": "fake-sandbox"}}}},
+                    profiles={"fake-sandbox": {"default": {"available": False}}})
+    h.new(verification=LEAKS)
+    h.script.write(LEAF)
+    item = h.propose()
+    out = h.cli("run", "--until-idle", expect=1)
+    assert ("set `sandbox: null` under `modules:` where the sandbox is chosen: under `platforms:` in the central "
+            "configuration when it is chosen there, or in the project's .swarm/config.yaml") in out
+    assert "`modules: {sandbox: null}`" not in out
+    h.write_project_config({"verification": LEAKS, "modules": {"sandbox": None}})
+    h.run()
+    assert h.path(item)[-1] == "merge"
+
+
 def test_the_projects_own_repository_is_read_only_inside_the_sandbox(h):
     h.write_central(modules={"sandbox": {"module": "fake-sandbox"}})
     folder = h.new(verification=LEAKS)

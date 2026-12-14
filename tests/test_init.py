@@ -11,10 +11,12 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import pytest
+import yaml
 
 from driver import DEFAULT_SET, INCLUDED, LEAF, Driver
 from swarm.cli import main
 from swarm.config import load_config
+from swarm.errors import ConfigError
 from swarm.init import Included, editor_command
 from swarm.modules.contracts import HARNESS
 from swarm.modules.loader import load_module
@@ -100,6 +102,55 @@ def test_init_force_replaces_included_files_and_keeps_the_operators_own(home, ed
     assert (config / "skills" / "classify.md").read_bytes() == (INCLUDED.config / "skills" / "classify.md").read_bytes()
     assert (config / "skills" / "triage.md").read_text() == "my extra skill\n"
     assert (config / "modules" / "pi" / "agents" / "poet.md").read_text() == "my extra agent\n"
+
+
+def test_init_force_keeps_the_replaced_configuration_beside_the_copy(home, editor):
+    config = home / "config"
+    central, kept = config / "config.yaml", config / "config.yaml.bak"
+    config.mkdir(parents=True)
+    central.write_text("projects_dir: ~/mine\n")
+    kept.write_text("an older backup\n")
+    out = swarm("init", "--force")
+    assert out.splitlines()[0] == f"Copied the included configuration ({INCLUDED.name} {INCLUDED.version}) to {config}"
+    assert f"Kept the configuration it replaced as {kept}" in out
+    assert kept.read_text() == "projects_dir: ~/mine\n"
+    assert central.read_text().splitlines()[0] == HEADER
+
+
+def test_init_force_without_a_configuration_keeps_nothing(home, editor):
+    out = swarm("init", "--force")
+    assert "Kept" not in out
+    assert not (home / "config" / "config.yaml.bak").exists()
+
+
+@pytest.mark.parametrize("malformed", [
+    {"skill_sources": 5},
+    {"module_sources": 5},
+    {"modules": 5},
+    {"platforms": {sys.platform: 3}},
+    {"platforms": {sys.platform: ["a"]}},
+])
+def test_init_repairs_a_malformed_configuration_that_every_other_command_refuses(home, editor, malformed):
+    swarm("init")
+    central = home / "config" / "config.yaml"
+    central.write_text(yaml.safe_dump({**yaml.safe_load(central.read_text()), **malformed}))
+    assert "already exists; opening it" in swarm("init")
+    out = swarm("status", expect=1)
+    assert out.startswith("swarm: ") and "Traceback" not in out
+    with pytest.raises(ConfigError):
+        load_config(central)
+
+
+def test_init_runs_whatever_goes_wrong_loading_the_configuration(home, editor, monkeypatch):
+    from swarm import cli
+
+    def broken(_path):
+        raise RuntimeError("a bug in loading")
+
+    monkeypatch.setattr(cli, "load_config", broken)
+    swarm("init")
+    out = swarm("status", expect=1)
+    assert out.startswith("swarm: ") and "a bug in loading" in out
 
 
 def test_init_diff_shows_what_changed_upstream_without_changing_anything(home, editor, tmp_path):

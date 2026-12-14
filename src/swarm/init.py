@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -42,11 +43,25 @@ def init(paths: Paths, included: Included | None, *, force: bool, open_editor: C
     else:
         if included is None:
             raise SwarmError(f"this swarm has no included configuration to copy; write {target} yourself")
+        kept = _keep(target) if target.is_file() else None
         _copy(included, paths.config_dir, force=force)
         said = f"Copied the included configuration ({included.name} {included.version}) to {paths.config_dir}"
+        if kept is not None:
+            said += f"\nKept the configuration it replaced as {kept}"
     if not open_editor(target):
         said += f"\nNo editor could be started; your configuration is {target}"
     return said
+
+
+def _keep(config: Path) -> Path:
+    """Copy the configuration about to be replaced to config.yaml.bak beside it, over any older
+    one, and return where it went."""
+    kept = config.with_name(config.name + ".bak")
+    try:
+        shutil.copyfile(config, kept)
+    except OSError as e:
+        raise SwarmError(f"could not keep {config} as {kept} before replacing it: {e.strerror or e}") from e
+    return kept
 
 
 def _copy(included: Included, config_dir: Path, *, force: bool) -> None:

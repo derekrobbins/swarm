@@ -68,6 +68,12 @@ class Manifest(BaseModel):
         secret = sorted(k for k, spec in v.items() if spec.type == "secret")
         if secret:
             raise ValueError(f"an option is written in a configuration file, so it cannot be a secret: {', '.join(secret)}")
+        path = sorted(k for k, spec in v.items() if spec.type == "path")
+        if path:
+            raise ValueError(f"an option is given to the module as written, so it cannot be a path: {', '.join(path)}")
+        default = sorted(k for k, spec in v.items() if "default" in spec.model_fields_set)
+        if default:
+            raise ValueError(f"an option is given to the module as written, so it has no default: {', '.join(default)}")
         return v
 
     @field_validator("provides")

@@ -209,16 +209,42 @@ def test_a_limit_left_out_of_the_configuration_is_refused():
         Limits.model_validate(limits)
 
 
+UPGRADE_ROUTE = ("the central configuration is now the whole configuration. Move this file aside, run `swarm init` "
+                 "to copy the included configuration, then re-apply your own settings (such as model_servers, models, "
+                 "default_model, modules and profiles) to the new copy")
+
+
 def test_nothing_lies_under_the_central_configuration(h):
+    central = h.home / "config" / "config.yaml"
     del h.central["states"]
+    del h.central["facts"]
     h.write_central()
     out = h.cli("status", expect=1)
-    assert "is invalid" in out and "states" in out
-    h.write_central(states=included_configuration()["states"])
+    assert out.strip() == f"swarm: {central} lacks facts, states: {UPGRADE_ROUTE}"
+    h.write_central(states=included_configuration()["states"], facts=included_configuration()["facts"])
     del h.central["limits"]["visit_limit"]
     h.write_central()
     out = h.cli("status", expect=1)
     assert "is invalid" in out and "visit_limit" in out
+
+
+def test_a_central_file_from_an_earlier_swarm_says_how_to_upgrade_in_one_message(h):
+    central = h.home / "config" / "config.yaml"
+    central.write_text(textwrap.dedent("""\
+        projects_dir: ~/projects
+        model_servers:
+          desk: {url: http://desk.local:8080/v1}
+        models:
+          qwen: {id: qwen4-35b-a3b, servers: [desk], context_window: 32768}
+        default_model: qwen
+        modules:
+          agent: {module: pi}
+          model: {module: openai}
+        profiles: {}
+        """), encoding="utf-8")
+    out = h.cli("status", expect=1)
+    missing = "commands, facts, kinds, limits, module_sources, skill_sources, skills, states, verification, worker_environment"
+    assert out.strip() == f"swarm: {central} lacks {missing}: {UPGRADE_ROUTE}"
 
 
 def test_without_a_configuration_every_command_but_init_says_to_run_init(h):
@@ -426,6 +452,24 @@ def test_a_steps_options_reach_the_harness(h):
     h.run()
     assert _calls(h, "classify")[0]["options"] == {"agent": "scout"}
     assert _calls(h, "expand")[0]["options"] == {}
+
+
+def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
+    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": None}}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {}
+
+
+def test_a_project_drops_every_option_of_a_state_with_null(h):
+    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": None}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {}
 
 
 def test_an_option_the_harness_does_not_declare_is_refused(h):

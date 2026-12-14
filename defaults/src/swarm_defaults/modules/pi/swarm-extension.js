@@ -88,7 +88,9 @@ function runSubagent(command, subagents, { agent, task }, signal) {
   }
   if (signal?.aborted) return Promise.reject(new Error("cancelled"));
   const tools = subagent.tools.length ? ["--tools", subagent.tools.join(",")] : ["--no-tools"];
-  const args = [...command.slice(1), ...tools, "--system-prompt", subagent.prompt, "--", task];
+  // Pi reads a message starting with @ as a file to include, even after --, so the task is
+  // headed: it never starts with @.
+  const args = [...command.slice(1), ...tools, "--system-prompt", subagent.prompt, "--", "Task:\n\n" + task];
   return new Promise((resolve, reject) => {
     const child = spawn(command[0], args, { stdio: ["ignore", "pipe", "pipe"] });
     const answer = { text: null, error: null };

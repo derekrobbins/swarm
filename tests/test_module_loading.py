@@ -92,6 +92,10 @@ def test_a_refused_module_runs_none_of_its_code(tmp_path):
     ({"provides": {}}, "must provide at least one module type"),
     ({"entry": "create"}, "entry must look like 'file.py:factory'"),
     ({"colour": "red"}, "invalid manifest"),
+    ({"options": {"key": {"type": "secret"}}}, "an option is written in a configuration file, so it cannot be a secret: key"),
+    ({"options": {"notes": {"type": "path"}}}, "an option is given to the module as written, so it cannot be a path: notes"),
+    ({"options": {"agent": {"type": "string", "default": "x"}}},
+     "an option is given to the module as written, so it has no default: agent"),
 ])
 def test_a_manifest_that_is_not_in_the_standard_format_is_refused(tmp_path, manifest, message):
     directory = write_module(tmp_path)

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
 
 import pytest
 
 from bench import Bench
-from driver import LEAF, Driver
+from driver import LEAF, Driver, included_configuration
 from swarm.activity import Activity
 from swarm.db import Db
 
@@ -40,6 +41,23 @@ def test_swarm_run_reports_each_worker_run_and_each_move_of_an_item(h):
     starts = [i for i, line in enumerate(lines) if "classify started" in line]
     ends = [i for i, line in enumerate(lines) if "classify ok" in line]
     assert starts[0] < ends[0], "a run is reported as started before it is reported as ended"
+
+
+START = r"\d\d:\d\d:\d\d  \S+ #\d+  (\S+) started on (\S+) with (\S+) \((\S+), attempt (\d+)\)"
+
+
+def test_the_readmes_example_of_a_run_starting_is_what_swarm_run_prints(h):
+    h.script.write(LEAF)
+    item = h.propose()
+    printed = next(line for line in _about(h.cli("run", "--until-idle"), item) if "classify started" in line)
+    said = re.fullmatch(START, printed)
+    assert said is not None and said.groups() == ("classify", "gpu", "m", "fake-harness", "1"), printed
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    example = next(line for line in readme.splitlines() if " started on " in line)
+    shown = re.fullmatch(START, example)
+    assert shown is not None, example
+    # Its history names the harness module the run went through: the included configuration's.
+    assert shown.group(4) == included_configuration()["modules"]["harness"]["module"]
 
 
 def test_a_failed_worker_and_the_stall_it_leads_to_are_reported_with_their_reasons(h):

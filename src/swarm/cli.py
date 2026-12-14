@@ -20,11 +20,14 @@ ITEM_HELP = "<project>#<number>, or just the number inside the project's folder"
 
 def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
     """The commands the central configuration defines, and why there are none if it is missing
-    or broken. Only init and module-test run without one."""
+    or broken. Only init and module-test run without one, so nothing that goes wrong loading it
+    may stop them: init is how a broken configuration is repaired."""
     try:
         return load_config(default_paths().config_file).commands, None
     except SwarmError as e:
         return {}, str(e)
+    except Exception as e:  # a configuration malformed in a way not yet refused by name
+        return {}, f"could not load the configuration: {type(e).__name__}: {e}"
 
 
 def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:

@@ -219,3 +219,13 @@ _Avoid_: Tickets, backlog
 **Project Management**:
 The optional module type for mirroring items and their states outward onto a board.
 _Avoid_: Board, kanban
+
+### Configuration
+
+**Central configuration**:
+The operator's own complete configuration, kept in the central configuration directory. Nothing lies under it; a project's configuration merges over it, state by state.
+_Avoid_: Global config, base configuration, user config
+
+**Included configuration**:
+The configuration that ships with Swarm, which `swarm init` copies to become the operator's central configuration. Once copied, the copy is the operator's and the included configuration no longer applies.
+_Avoid_: Default set, defaults, defaults layer

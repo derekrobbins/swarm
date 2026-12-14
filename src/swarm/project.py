@@ -56,8 +56,10 @@ class ProjectContext:
         if sandbox is not None and not sandbox.available():
             choice = self.config.modules.get(SANDBOX)
             name = choice.module if choice else SANDBOX
-            raise ConfigError(f"the Sandbox module {name!r} is not available here; install what it needs, "
-                              "or set `modules: {sandbox: null}` to run harness workers unconfined")
+            raise ConfigError(f"the Sandbox module {name!r} is not available here; install what it needs, or set "
+                              "`sandbox: null` under `modules:` where the sandbox is chosen: under `platforms:` in the "
+                              "central configuration when it is chosen there, or in the project's .swarm/config.yaml, "
+                              "to run harness workers unconfined")
         return sandbox
 
     def sandbox_prefix(self, working_copy: Path, writable: list[str], readable: list[str]) -> list[str]:
