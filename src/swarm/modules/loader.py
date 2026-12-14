@@ -92,6 +92,7 @@ def is_secret_ref(value: Any) -> bool:
 
 _TYPES: dict[str, type | tuple[type, ...]] = {
     "string": str,
+    "path": str,
     "integer": int,
     "number": (int, float),
     "boolean": bool,
@@ -145,26 +146,44 @@ def _check_value(where: str, key: str, spec: SettingSpec, value: Any, noun: str 
         raise ModuleError(f"{where}: {noun} {key!r} must be {spec.type}")
 
 
-def resolve_settings(md: ModuleDir, profile: dict[str, Any], environ: Mapping[str, str]) -> dict[str, Any]:
-    """Apply defaults and resolve {env: NAME} references from environ. {login: NAME} is passed to the module."""
+def resolve_settings(md: ModuleDir, profile: dict[str, Any], environ: Mapping[str, str],
+                     config_dir: Path | None = None, profile_name: str = "default") -> dict[str, Any]:
+    """Apply defaults, resolve {env: NAME} references from environ, and resolve path settings
+    against config_dir, the central configuration's directory. {login: NAME} is passed to the module."""
     settings: dict[str, Any] = {}
     for key, spec in md.manifest.settings.items():
         value = profile.get(key, spec.default)
         if isinstance(value, dict) and set(value) == {"env"}:
             value = environ.get(value["env"])
+        if spec.type == "path" and isinstance(value, str):
+            value = _resolve_path(f"profile {profile_name!r} of module {md.name!r}", key, value, config_dir)
         settings[key] = value
     return settings
 
 
+def _resolve_path(where: str, key: str, value: str, config_dir: Path | None) -> str:
+    """A path setting with {config_dir} replaced and ~ expanded. Module settings are only
+    written in the central configuration (ADR 0007), so no project's place may be named."""
+    known = {} if config_dir is None else {"config_dir": str(config_dir)}
+    try:
+        value = value.format_map(known)
+    except (KeyError, IndexError, ValueError) as e:
+        may = "it may name {config_dir}" if known else "no central configuration directory was given"
+        raise ModuleError(f"{where}: setting {key!r} names a place Swarm does not know here; {may}") from e
+    return str(Path(value).expanduser())
+
+
 def load_module(directory: Path, profile: dict[str, Any] | None = None, *, profile_name: str = "default",
-                environ: Mapping[str, str] | None = None) -> Any:
+                environ: Mapping[str, str] | None = None, config_dir: Path | None = None) -> Any:
     """The module in `directory`, made with one profile of settings. `profile_name` is only
     how the profile is named in a refusal; `environ` is where {env: NAME} secrets come
-    from, the process environment unless given."""
+    from, the process environment unless given; `config_dir` is the central configuration's
+    directory, which a path setting may start from."""
     md = module_dir(directory)
     profile = profile or {}
     check_contracts(md)
     validate_profile(md, profile_name, profile)
+    settings = resolve_settings(md, profile, os.environ if environ is None else environ, config_dir, profile_name)
     preflight(md)
     file_name, factory_name = md.manifest.entry.split(":")
     entry_file = md.path / file_name
@@ -189,4 +208,4 @@ def load_module(directory: Path, profile: dict[str, Any] | None = None, *, profi
     factory = getattr(py, factory_name, None)
     if factory is None:
         raise ModuleError(f"module {md.name!r}: entry {md.manifest.entry} has no {factory_name}")
-    return factory(resolve_settings(md, profile, os.environ if environ is None else environ))
+    return factory(settings)

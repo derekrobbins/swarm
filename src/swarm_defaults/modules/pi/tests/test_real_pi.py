@@ -61,3 +61,41 @@ def test_real_pi_failing_server_is_a_failure(tmp_path):
     req["time_limit"] = 90
     out = pi.run(req)
     assert out["ok"] is False
+
+
+def _text_stream(text):
+    base = {"id": "c1", "object": "chat.completion.chunk", "created": 0, "model": "stand-in"}
+    return _sse([
+        {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": None}]},
+        {**base, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+    ])
+
+
+def test_real_pi_runs_as_an_agent_and_dispatches_a_subagent(tmp_path):
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "lead.md").write_text("---\ndescription: Leads.\nagents: [scout]\n---\nYou lead.\n", encoding="utf-8")
+    (agents / "scout.md").write_text("---\ndescription: Scouts.\ntools: [read]\n---\nYou scout.\n", encoding="utf-8")
+    sse = {"Content-Type": "text/event-stream"}
+
+    def model(req):
+        body = req.json()
+        if "You scout." in json.dumps(body["messages"][0]):
+            return Response(200, _text_stream("The answer is 42."), sse)
+        results = json.dumps([m for m in body["messages"] if m.get("role") == "tool"])
+        if "The answer is 42." in results:
+            return Response(200, _tool_call_stream("swarm_report", {"answer": "42"}), sse)
+        return Response(200, _tool_call_stream("dispatch_agent", {"agent": "scout", "task": "Find the answer."}), sse)
+
+    server = RecordedServer({("POST", "/v1/chat/completions"): model})
+    pi = load_module(MODULE_DIR, {"agents": str(agents)})
+    assert pi.check_options({"agent": "lead"}) == []
+    out = pi.run({**_request(tmp_path, server.url + "/v1"), "options": {"agent": "lead"}})
+    assert out["ok"], out["error"] + "\n" + out["log"][-3000:]
+    assert out["result"] == {"answer": "42"}
+    sent = [r.json() for r in server.requests]
+    worker = [s for s in sent if "You lead." in json.dumps(s["messages"][0])]
+    scout = [s for s in sent if "You scout." in json.dumps(s["messages"][0])]
+    assert worker and len(scout) == 1
+    assert "dispatch_agent" in {t["function"]["name"] for t in worker[0]["tools"]}
+    assert {t["function"]["name"] for t in scout[0].get("tools", [])} == {"read"}

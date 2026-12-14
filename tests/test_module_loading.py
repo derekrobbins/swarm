@@ -106,6 +106,33 @@ def test_a_directory_without_a_manifest_is_not_a_module(tmp_path):
         load_module(tmp_path, {})
 
 
+PATHS = {"agents": {"type": "path"}, "cache": {"type": "path"}, "fixed": {"type": "path", "default": "/srv/fixed"}}
+
+
+def test_a_path_setting_is_resolved_against_the_central_configuration_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    write_module(tmp_path / "mods", settings=PATHS)
+    library = ModuleLibrary([tmp_path / "mods"], config_dir=tmp_path / "config")
+    profile = {"agents": "{config_dir}/modules/sample/agents", "cache": "~/cache"}
+    settings = library.instance("sample", "default", {"sample": {"default": profile}})
+    assert settings == {
+        "agents": str(tmp_path / "config" / "modules" / "sample" / "agents"),
+        "cache": str(tmp_path / "home" / "cache"),
+        "fixed": "/srv/fixed",
+    }
+
+
+@pytest.mark.parametrize("value, config_dir, message", [
+    ("{project}/agents", "config", "setting 'agents' names a place Swarm does not know here; it may name {config_dir}"),
+    ("{config_dir}/agents", None, "setting 'agents' names a place Swarm does not know here; no central configuration"),
+])
+def test_a_path_setting_naming_a_place_swarm_does_not_know_is_refused(tmp_path, value, config_dir, message):
+    directory = write_module(tmp_path, settings=PATHS)
+    with pytest.raises(ModuleError) as e:
+        load_module(directory, {"agents": value}, config_dir=config_dir and tmp_path / config_dir)
+    assert message in str(e.value)
+
+
 def test_two_modules_with_one_name_in_different_places_each_run_their_own_code(tmp_path):
     first = write_module(tmp_path / "a", code="def create(settings):\n    return 'first'\n")
     second = write_module(tmp_path / "b", code="def create(settings):\n    return 'second'\n")

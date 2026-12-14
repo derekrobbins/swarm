@@ -2,10 +2,13 @@
 // and executes one of the tools it registers. The stand-in Pi runs this when a recorded
 // stream says a tool was called, so the extension's own code is what reaches the tool bridge.
 //
-//   node run_extension.mjs <extension file> <tool name> <arguments as JSON>
+//   node run_extension.mjs <extension file> <tool name> <arguments as JSON> [<arguments as JSON> ...]
+//
+// Given several sets of arguments it makes all the calls at once, as a model's parallel tool
+// calls would, and prints each result on its own line in the order the calls were given.
 import { readFileSync } from "node:fs";
 
-const [extension, name, args] = process.argv.slice(2);
+const [extension, name, ...calls] = process.argv.slice(2);
 const tools = new Map();
 // Imported from its text, so it loads as a module whatever the file's extension implies.
 const source = readFileSync(extension, "utf8");
@@ -15,5 +18,5 @@ if (!tools.has(name)) {
   console.error(`the extension registered no tool named ${name}; it registered ${[...tools.keys()].join(", ")}`);
   process.exit(2);
 }
-const result = await tools.get(name).execute("call-1", JSON.parse(args), undefined);
-console.log(JSON.stringify(result));
+const results = await Promise.all(calls.map((args, i) => tools.get(name).execute(`call-${i + 1}`, JSON.parse(args), undefined)));
+for (const result of results) console.log(JSON.stringify(result));

@@ -14,7 +14,9 @@ from swarm.modules.contracts import ALL_TYPES
 
 MANIFEST_NAME = "module.yaml"
 
-SettingType = Literal["string", "integer", "number", "boolean", "secret", "list", "mapping"]
+# A "path" is a string naming a file or directory. It may start from {config_dir}, the
+# central configuration's directory, or from ~.
+SettingType = Literal["string", "integer", "number", "boolean", "secret", "list", "mapping", "path"]
 
 
 class SettingSpec(BaseModel):

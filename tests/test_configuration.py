@@ -312,13 +312,14 @@ def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
 
 def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, settings: dict | None = None,
             requires: list[str] | None = None, checks: list | None = None, tools: list | None = None,
-            code: str | None = None) -> Path:
+            code: str | None = None, options: dict | None = None) -> Path:
     import yaml
 
     d = tmp_path / "mods" / name
     d.mkdir(parents=True)
     manifest = {"name": name, "version": "0.1.0", "provides": {provides: contract}, "entry": "mod.py:create",
-                "settings": settings or {}, "requires": requires or [], "checks": checks or [], "tools": tools or []}
+                "settings": settings or {}, "options": options or {}, "requires": requires or [], "checks": checks or [],
+                "tools": tools or []}
     (d / "module.yaml").write_text(yaml.safe_dump(manifest))
     (d / "mod.py").write_text(code or textwrap.dedent("""\
         class M:
@@ -424,6 +425,23 @@ def test_the_harness_refuses_options_it_cannot_honour_before_anything_runs(h):
     out = h.cli("run", "--until-idle", expect=1)
     assert "state 'classify'" in out and "no agent named 'ghost'" in out
     assert h.script.calls() == []
+
+
+def test_a_harness_whose_check_of_the_options_fails_is_refused_by_name(h, tmp_path):
+    mod = _module(tmp_path, "brittle-harness", provides="harness", options={"agent": {"type": "string"}},
+                  code=textwrap.dedent("""\
+                      class M:
+                          def __init__(self, settings): pass
+                          def run(self, request): return {"ok": False, "error": "never", "log": ""}
+                          def cancel(self, run_id): pass
+                          def check_options(self, options): raise OSError("the agents directory is unreadable")
+                      def create(settings): return M(settings)
+                      """))
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"harness": {"module": "brittle-harness"}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify': module 'brittle-harness' failed checking options: the agents directory is unreadable" in out
+    assert "Traceback" not in out
 
 
 def test_an_action_step_with_options_is_refused(h):

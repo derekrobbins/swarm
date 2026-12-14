@@ -20,8 +20,9 @@ from swarm.modules.manifest import ToolSpec
 class ModuleLibrary:
     """Every available module, and one instance per (module, profile), shared by all projects."""
 
-    def __init__(self, sources: list[Path]):
+    def __init__(self, sources: list[Path], config_dir: Path | None = None):
         self._dirs = discover(sources)
+        self._config_dir = config_dir  # where a module's path settings may start from
         self._instances: dict[tuple[str, str], Any] = {}
         self._lock = threading.Lock()
 
@@ -38,7 +39,8 @@ class ModuleLibrary:
                 module_profiles = profiles.get(name, {})
                 if profile_name not in module_profiles and profile_name != "default":
                     raise ModuleError(f"module {name!r} has no profile {profile_name!r} in the central configuration")
-                self._instances[key] = load_module(md.path, module_profiles.get(profile_name, {}), profile_name=profile_name)
+                self._instances[key] = load_module(md.path, module_profiles.get(profile_name, {}), profile_name=profile_name,
+                                                   config_dir=self._config_dir)
             return self._instances[key]
 
 

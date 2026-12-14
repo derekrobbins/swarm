@@ -112,13 +112,17 @@ def _check_options(project: ProjectContext, state: str, options: dict[str, Any])
     from swarm.modules.contracts import HARNESS, ChecksOptions
     from swarm.modules.loader import validate_options
 
+    md = project.modules.module_dir(HARNESS)
     try:
-        validate_options(project.modules.module_dir(HARNESS), f"state {state!r}", options)
+        validate_options(md, f"state {state!r}", options)
     except ModuleError as e:
         raise ConfigError(str(e)) from e
     harness = project.modules.get(HARNESS)
     if options and hasattr(harness, "check_options"):
         checker = cast(ChecksOptions, harness)
-        problems = checker.check_options(options)
+        try:
+            problems = checker.check_options(options)
+        except Exception as e:  # a module's check may read files; its failure is a refusal, not a crash
+            raise ConfigError(f"state {state!r}: module {md.name!r} failed checking options: {e}") from e
         if problems:
             raise ConfigError("; ".join(f"state {state!r}: {p}" for p in problems))

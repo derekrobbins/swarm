@@ -16,4 +16,15 @@ settings:
   max_output_tokens:
     type: integer
     default: 16384
+  agents:
+    type: path
+    description: >-
+      The directory holding the agents a worker may run as, one <name>.md file each, usually
+      "{config_dir}/modules/pi/agents". Without it a step may name no agent.
+options:
+  agent:
+    type: string
+    description: >-
+      The agent a worker runs as: the name of its file in the agents directory, without .md.
+      Without one the worker runs with the skill's instructions alone.
 tests: tests
