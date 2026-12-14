@@ -8,6 +8,10 @@ the model's window and compaction settings are declared; project trust must be g
 explicitly when non-interactive; it relies on the server's native tool calling; and it
 refuses a provider without a key, so a model server that needs none is given a dummy one.
 Each worker gets its own agent and session directories, so the operator's Pi setup is untouched.
+
+A Sandbox may hide everything from a worker but its working copy, its scratch directory
+and this module's own directory, which Swarm asks it to show read-only. So every file Pi
+is pointed at is either written into scratch or, like the extension, part of this module.
 """
 
 from __future__ import annotations

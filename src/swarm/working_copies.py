@@ -136,7 +136,7 @@ class WorkingCopies:
         command = config.verification
         if not command:
             raise Stall("no verification command is configured for this project; set `verification` in .swarm/config.yaml")
-        prefix = self.project.sandbox_prefix(path, [])
+        prefix = self.project.sandbox_prefix(path, [], readable=[])  # the project's own command: no module's files
         args: list[str] | str
         if prefix:
             shell = ["cmd", "/c"] if sys.platform == "win32" else ["sh", "-c"]

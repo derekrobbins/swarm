@@ -34,6 +34,17 @@ def test_pi_runs_non_interactively_with_its_own_directories_and_explicit_trust(t
     assert Path(started["cwd"]).resolve() == (tmp_path / "wc").resolve()
 
 
+def test_every_file_pi_is_pointed_at_is_in_the_runs_scratch_directory_or_the_modules_own(tmp_path):
+    # A Sandbox shows a worker its working copy, its scratch directory and the Agent module's
+    # directory, and may hide everything else.
+    _, started, scratch = _run(tmp_path, "report")
+    argv, env = started["argv"], started["env"]
+    for path in [argv[argv.index("--agent-dir") + 1], argv[argv.index("--session-dir") + 1],
+                 env["SWARM_RESULT_SCHEMA"], env["SWARM_TOOLS"]]:
+        assert scratch.resolve() in Path(path).resolve().parents, f"{path} is outside the run's scratch directory"
+    assert Path(argv[argv.index("-e") + 1]).resolve() == (HERE.parent / "swarm-extension.js").resolve()
+
+
 def test_the_model_server_and_context_window_are_declared_to_pi(tmp_path):
     _, started, scratch = _run(tmp_path, "report")
     models = json.loads((scratch / "pi-agent" / "models.json").read_text())

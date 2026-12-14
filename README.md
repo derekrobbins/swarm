@@ -161,6 +161,10 @@ configuration, so add yours after the default set:
 module_sources: ["{defaults}/modules", ~/swarm-modules]
 ```
 
+An agent worker's process can count on reading three places, whatever the Sandbox hides: its
+working copy, the run's scratch directory, and the Agent module's own directory (read-only).
+A module that points its worker at a file keeps it in one of them.
+
 Check a module with:
 
 ```sh
@@ -173,6 +177,10 @@ On Linux, agent workers run inside bubblewrap with your home directory replaced 
 one, so a worker cannot read your files or credentials. Programs installed under your home
 disappear with it, and Node (through nvm) and Pi (through its installer) usually are. Two
 things must then be true for a worker to start.
+
+Swarm's own files need nothing from you: it has the sandbox show the Agent module's
+directory read-only, wherever Swarm is installed, so a worker can load what the module
+ships (Pi's extension, for one).
 
 **The sandbox shows the directories the programs live in.** Find where they really are:
 
