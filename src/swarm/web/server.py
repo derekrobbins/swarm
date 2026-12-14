@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import re
 import secrets
 import socket
 import sys
@@ -21,10 +22,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from importlib.resources.abc import Traversable
 from typing import Any, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from swarm.app import Swarm
 from swarm.errors import SwarmError
+from swarm.items import item_ref
 from swarm.web import pages
 
 NOT_SERVED = "This address is not one Swarm serves."
@@ -199,9 +201,26 @@ class _Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/":
             projects = web.swarm.status()
             return self._page(200, "Swarm", pages.home(projects), attention=_attention(projects))
+        if method == "GET" and (m := re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)):
+            return self._project_or_item(unquote(m[1]), None if m[2] is None else int(m[2]))
         if method == "GET" and path.startswith("/static/"):
             return self._static(path.removeprefix("/static/"))
         self._not_found()
+
+    def _project_or_item(self, name: str, number: int | None) -> None:
+        swarm = self._web.swarm
+        try:
+            (project,) = swarm.status(name)
+            if number is None:
+                return self._page(200, name, pages.project_tree(project), error=project["error"])
+            entry = next((i for i in project["items"] if i["number"] == number), None)
+            if entry is None:
+                return self._not_found()
+            history = swarm.history(item_ref(name, number))
+        except SwarmError:
+            return self._not_found()
+        title = f"#{number} {entry['title']}"
+        self._page(200, title, pages.item(entry, history), error=project["error"])
 
     def _sign_in(self, body: bytes) -> None:
         fields = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)

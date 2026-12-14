@@ -183,6 +183,16 @@ class Driver:
         out = self.cli("research", project, text)
         return int(out.split("#")[1].split()[0])
 
+    def waiting_question(self) -> tuple[int, int]:
+        """A top-level item and its question, which waits for the operator."""
+        self.script.write({**LEAF, "grill-arch": [{"result": {"questions": [question("Which <b>format</b>?", ["plain text", "json"])]}},
+                                                  {"result": {"questions": []}}]})
+        self.script.add("consequential", {"result": {"consequential": True, "consequential_reason": "because"}})
+        item = self.propose()
+        self.run()
+        (q,) = [i["number"] for i in self.items() if i["kind"] == "question"]
+        return item, q
+
     def occupy_first_ids(self, items: int = 2) -> None:
         """Register a project `other` holding `items` rejected items, so the items of projects
         made later have ids unlike their item numbers."""

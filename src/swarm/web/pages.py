@@ -118,3 +118,81 @@ def sign_in() -> str:
         "<button>Sign in</button>\n"
         "</form>"
     )
+
+
+def _row(project: str, i: dict[str, Any]) -> str:
+    """What an item shows wherever it is listed: its number, title, state and what is going on."""
+    parts = [
+        f'<a href="{_e(_item_url(project, i["number"]))}">#{_e(i["number"])}</a>',
+        f'<span class="title">{_e(i["title"])}</span>',
+        f'<span class="state">{_e(i["state"])}</span>',
+        f'<span class="kind">{_e(i["kind"])}</span>',
+        f'<span class="impact">impact {_e(i["impact"])}</span>',
+    ]
+    if i["claimed"]:
+        parts.append('<span class="claimed">under way</span>')
+    if i["stalled"]:
+        parts.append(f'<span class="stalled">stalled: {_e(i["stalled_reason"] or "")}</span>')
+    parts += [f'<span class="mark">{_e(mark)}</span>' for mark in i["marks"]]
+    if i["attention"] is not None:
+        parts.append('<span class="attention">needs attention</span>')
+    return " ".join(parts)
+
+
+def _branch(project: str, i: dict[str, Any], children: dict[int | None, list[dict[str, Any]]]) -> str:
+    below = children.get(i["number"], [])
+    nested = f"<ul>{''.join(_branch(project, c, children) for c in below)}</ul>" if below else ""
+    return f'<li id="item-{_e(i["number"])}">{_row(project, i)}{nested}</li>'
+
+
+def project_tree(project: dict[str, Any]) -> str:
+    """A project's items as a tree under their parents; finished top-level items are collapsed."""
+    name = project["project"]
+    children: dict[int | None, list[dict[str, Any]]] = {}
+    for i in project["items"]:
+        children.setdefault(i["parent_number"], []).append(i)
+    top = children.get(None, [])
+    open_items = [i for i in top if not i["finished"]]
+    done = [i for i in top if i["finished"]]
+    listed = "".join(_branch(name, i, children) for i in open_items)
+    finished = "".join(_branch(name, i, children) for i in done)
+    return (
+        f"<h2>{_e(name)}</h2>\n"
+        f'<ul id="tree">{listed}</ul>\n'
+        f'<details id="finished"><summary>Finished ({len(done)})</summary><ul>{finished}</ul></details>'
+    )
+
+
+def _links(project: str, numbers: list[int]) -> str:
+    return "".join(f'<li><a href="{_e(_item_url(project, n))}">#{_e(n)}</a></li>' for n in numbers)
+
+
+def _event(e: dict[str, Any]) -> str:
+    at = f'<time>{_e(e["at"])}</time> '
+    if e["type"] == "transition":
+        return f"<li>{at}{_e(e['from'] or '-')} -&gt; {_e(e['to'])} ({_e(e['detail'])})</li>"
+    if e["type"] != "run":
+        return f"<li>{at}{_e(e['type'])}: {_e(e['detail'])}</li>"
+    result = e["result"]
+    shown = [("inputs", e["inputs"]), ("result", None if result is None else json.dumps(result, indent=1, ensure_ascii=False)),
+             ("error", e["error"]), ("log", e["log"])]
+    inside = "".join(f"<h4>{label}</h4><pre>{_e(text)}</pre>" for label, text in shown if text)
+    return f"<li>{at}<details><summary>{_e(e['detail'])}</summary>{inside}</details></li>"
+
+
+def item(entry: dict[str, Any], history: dict[str, Any]) -> str:
+    """One item: its header, then its facts, findings, children, blockers and history."""
+    project = history["item"]["project"]
+    findings = "".join(
+        f"<li>{_e(f['field'])}: {_e(f['claim'])} ({_e(f['source'])}) <q>{_e(f['quote'])}</q>"
+        f"{'' if f['kept'] else ' dropped: ' + _e(f['reason'] or '')}</li>"
+        for f in history["findings"]
+    )
+    return (
+        f'<header id="item">\n<h2>{_row(project, entry)}</h2>\n{_para(entry["request"])}\n</header>\n'
+        f'<section id="facts"><h3>Facts</h3>{_facts(history["facts"])}</section>\n'
+        f'<section id="findings"><h3>Findings</h3><ul>{findings}</ul></section>\n'
+        f'<section id="children"><h3>Children</h3><ul>{_links(project, history["children"])}</ul></section>\n'
+        f'<section id="blockers"><h3>Blockers</h3><ul>{_links(project, history["blockers"])}</ul></section>\n'
+        f'<section><h3>History</h3><ol id="history">{"".join(_event(e) for e in history["events"])}</ol></section>'
+    )
