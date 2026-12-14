@@ -5,15 +5,15 @@ from __future__ import annotations
 
 import pytest
 
-from harness import LEAF, Harness, question
+from driver import LEAF, Driver, question
 
 PAGE = "https://docs.example/widgets"
 TOO_LARGE = {"result": {"spec": "Two files.", "small_enough": False, "size_reason": "two concerns"}}
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.occupy_first_ids()  # so item ids differ from item numbers
     h.write_central(profiles={"fake-web-search": {"default": {"pages": {PAGE: "Widgets  are\nblue on Tuesdays."}}}})
     folder = h.new()
@@ -41,7 +41,7 @@ FETCH = [{"name": "fetch_page", "args": {"url": PAGE}}]
 NOTHING_FOUND = {"result": {"questions": [], "findings": []}}
 
 
-def _research_children(h: Harness, item: int) -> list[dict]:
+def _research_children(h: Driver, item: int) -> list[dict]:
     return [i for i in h.items() if i["parent_number"] == item and i["kind"] == "research_question"]
 
 

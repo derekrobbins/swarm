@@ -7,19 +7,19 @@ import sys
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.new(verification=PASS)
     return h
 
 
-def _first_run(h: Harness, item: int, skill: str) -> str:
+def _first_run(h: Driver, item: int, skill: str) -> str:
     return h.runs(item, skill)[0]["at"]
 
 

@@ -16,7 +16,7 @@ configuration also needs the software its modules drive, installed on the machin
 `swarm run`:
 
 - **git**, for Version Control.
-- **Pi**, for agent workers, which in turn needs **Node.js 22.19 or newer**. Install Node
+- **Pi**, for harness workers, which in turn needs **Node.js 22.19 or newer**. Install Node
   first, then Pi as [its own instructions](https://github.com/earendil-works/pi) say, for
   example `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`. Check with
   `node --version` and `pi --version`.
@@ -24,10 +24,10 @@ configuration also needs the software its modules drive, installed on the machin
   relies on.
 - **SearXNG**, for web search, with JSON output enabled (`search: {formats: [html, json]}`
   in its settings; it is off by default).
-- **bubblewrap** (`bwrap`), on Linux only, to confine agent workers.
+- **bubblewrap** (`bwrap`), on Linux only, to confine harness workers.
 - For the optional GitHub module, a token from an environment variable or the `gh` login.
 
-On Linux the sandbox hides your home directory from agent workers, and Node and Pi are
+On Linux the sandbox hides your home directory from harness workers, and Node and Pi are
 usually installed under it. See [Programs under your home directory](#programs-under-your-home-directory)
 before the first run.
 
@@ -75,7 +75,7 @@ login such as `{login: gh}`.
 Workers and the verification command never see your credentials: they start with only
 `PATH`, `HOME`, the locale and the temporary directory from your environment. Name any other
 variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, the default
-configuration runs agent workers inside bubblewrap; if a Sandbox is configured but missing,
+configuration runs harness workers inside bubblewrap; if a Sandbox is configured but missing,
 `swarm run` refuses to start.
 
 Each project has `.swarm/config.yaml`, which overrides the central file key by key. At the
@@ -158,7 +158,7 @@ commands or modules:
 Override one state in a project, or replace the whole machine.
 
 Skills are Markdown files holding the instructions for a job and how its worker runs
-(an agent session or one model call, model, tools, time limit, working copy). They are
+(a harness session or one model call, model, tools, time limit, working copy). They are
 found in the directories `skill_sources` lists, and nowhere else. By default those are the
 default set in [src/swarm_defaults/skills/](src/swarm_defaults/skills/), then the central
 `skills/` directory, then a project's `.swarm/skills/`; a later file of the same name
@@ -180,7 +180,7 @@ The default set as a whole (configuration, skills and modules) is one directory.
 
 ## Modules
 
-Every external dependency is a module behind a module type: Version Control (git), Agent
+Every external dependency is a module behind a module type: Version Control (git), Harness
 (Pi), Model (any OpenAI-compatible server), Web Search (SearXNG), and optionally Code
 Hosting, Issue Tracking and Project Management (GitHub) and Sandbox (bubblewrap, Linux).
 A module is a directory with a `module.yaml` manifest; the default ones in
@@ -192,8 +192,8 @@ configuration, so add yours after the default set:
 module_sources: ["{defaults}/modules", ~/swarm-modules]
 ```
 
-An agent worker's process can count on reading three places, whatever the Sandbox hides: its
-working copy, the run's scratch directory, and the Agent module's own directory (read-only).
+a harness worker's process can count on reading three places, whatever the Sandbox hides: its
+working copy, the run's scratch directory, and the Harness module's own directory (read-only).
 A module that points its worker at a file keeps it in one of them.
 
 Check a module with:
@@ -204,12 +204,12 @@ swarm module-test path/to/module   # its own tests plus the contract suite for e
 
 ## Programs under your home directory
 
-On Linux, agent workers run inside bubblewrap with your home directory replaced by an empty
+On Linux, harness workers run inside bubblewrap with your home directory replaced by an empty
 one, so a worker cannot read your files or credentials. Programs installed under your home
 disappear with it, and Node (through nvm) and Pi (through its installer) usually are. Two
 things must then be true for a worker to start.
 
-Swarm's own files need nothing from you: it has the sandbox show the Agent module's
+Swarm's own files need nothing from you: it has the sandbox show the Harness module's
 directory read-only, wherever Swarm is installed, so a worker can load what the module
 ships (Pi's extension, for one).
 

@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from harness import FAKES_DIR, LEAF, Harness
+from driver import FAKES_DIR, LEAF, Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    return Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    return Driver(tmp_path, monkeypatch)
 
 
 def test_with_code_hosting_there_is_one_pull_request_per_top_level_item_and_its_merge_finishes_the_item(h):
@@ -95,9 +95,9 @@ def test_agent_workers_are_started_inside_the_sandbox_with_project_configuration
     assert f"--write={code['scratch']}" in prefix
     assert f"--ro={Path(code['working_copy']) / '.swarm'}" in prefix
     assert f"--ro={folder / '.swarm'}" in prefix
-    # The Agent module's own files (an extension it loads into the worker, say) may be installed
+    # The Harness module's own files (an extension it loads into the worker, say) may be installed
     # anywhere, the operator's home included, so the worker is shown the module's directory.
-    assert f"--ro={FAKES_DIR / 'fake-agent'}" in prefix
+    assert f"--ro={FAKES_DIR / 'fake-harness'}" in prefix
     classify = next(c for c in calls if c["context"]["skill"] == "classify")
     assert "command_prefix" not in classify  # a direct model call starts no process
 

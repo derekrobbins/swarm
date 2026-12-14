@@ -1,4 +1,4 @@
-"""Scripted responses for the fake Agent and Model modules.
+"""Scripted responses for the fake Harness and Model modules.
 
 A script directory holds script.json:
 

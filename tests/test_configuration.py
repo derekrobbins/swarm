@@ -8,20 +8,20 @@ from pathlib import Path
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 from swarm.config import default_configuration, defaults_dir
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.new(verification=PASS)
     return h
 
 
-def _calls(h: Harness, skill: str) -> list[dict]:
+def _calls(h: Driver, skill: str) -> list[dict]:
     return [c for c in h.script.calls() if c["context"]["skill"] == skill]
 
 
@@ -195,7 +195,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
     h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"web_search": {"module": "tickets"}})
     skill = textwrap.dedent("""\
         ---
-        runs_on: agent
+        runs_on: harness
         tools: [read_files, lookup_ticket]
         ---
         Label the item.
@@ -214,7 +214,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nruns_on: agent\ntools: [teleport]\n---\nGo.\n"
+    skill = "---\nruns_on: harness\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
@@ -264,3 +264,8 @@ def test_a_fact_definition_changes_what_every_worker_writing_it_is_asked_for(h):
     h.run()
     schema = _calls(h, "classify")[0]["schema"]
     assert schema["properties"]["title"]["description"] == "Under 30 characters."
+
+
+def test_the_old_agent_module_type_is_refused_with_its_new_name(h):
+    h.write_central(modules={"agent": {"module": "fake-harness"}})
+    assert "the agent module type is now harness" in h.cli("propose", "app", "x", expect=1)

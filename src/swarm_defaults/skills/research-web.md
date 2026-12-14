@@ -1,6 +1,6 @@
 ---
 description: Establish one research request's facts from the web.
-runs_on: agent
+runs_on: harness
 tools: [search_web]
 time_limit: 1200
 working_copy: base

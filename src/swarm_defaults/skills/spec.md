@@ -1,6 +1,6 @@
 ---
 description: Write the spec for an item and judge whether it is small enough to implement.
-runs_on: agent
+runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: base

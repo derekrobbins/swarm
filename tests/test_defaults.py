@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from harness import FAKES_DIR, Harness
+from driver import FAKES_DIR, Driver
 from swarm.config import default_configuration, defaults_dir, load_config, source_dirs
 from swarm.errors import ConfigError
 
@@ -19,8 +19,8 @@ SKILL = "---\nruns_on: model\n---\nTriage the request.\n"
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.new(verification=PASS)
     return h
 

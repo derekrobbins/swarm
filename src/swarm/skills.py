@@ -3,12 +3,12 @@
 A skill is a Markdown file whose YAML front matter declares how its worker runs:
 
     ---
-    runs_on: agent           # agent (a session in a working copy) or model (one call)
+    runs_on: harness         # harness (a session in a working copy) or model (one call)
     model: small             # optional; configuration and then default_model otherwise
     thinking: low            # optional
     tools: [read_files]      # abstract tool names, or tools a module supplies
     time_limit: 600          # seconds
-    working_copy: base       # agent only: base, item or branch
+    working_copy: base       # harness only: base, item or branch
     ---
     The instructions.
 
@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from swarm.errors import ConfigError
 from swarm.modules.contracts import ABSTRACT_TOOLS
 
-RunsOn = Literal["agent", "model"]
+RunsOn = Literal["harness", "model"]
 WorkingCopyKind = Literal["none", "base", "item", "branch"]
 
 
@@ -78,14 +78,14 @@ def parse_skill(path: Path) -> Skill:
         fm = _Front.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"skill {path}: {e}") from e
-    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runs_on == "agent" else "none")
+    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runs_on == "harness" else "none")
     if fm.runs_on == "model":
         if fm.tools:
             raise ConfigError(f"skill {path}: a model skill is one call and cannot have tools")
         if working_copy != "none":
             raise ConfigError(f"skill {path}: a model skill has no working copy")
     elif working_copy == "none":
-        raise ConfigError(f"skill {path}: an agent skill needs a working copy: base, item or branch")
+        raise ConfigError(f"skill {path}: a harness skill needs a working copy: base, item or branch")
     return Skill(
         name=name,
         path=path,

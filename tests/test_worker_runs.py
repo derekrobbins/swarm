@@ -17,7 +17,7 @@ from bench import MACHINE, Bench, git_module
 from swarm.bridge import ToolBridge
 from swarm.errors import Stall
 from swarm.items import ItemContext
-from swarm.modules.contracts import AGENT, MODEL, VERSION_CONTROL, WEB_SEARCH
+from swarm.modules.contracts import HARNESS, MODEL, VERSION_CONTROL, WEB_SEARCH
 from swarm.paths import Paths
 from swarm.servers import ServerPool
 from swarm.skills import Skill
@@ -25,7 +25,7 @@ from swarm.workers import Workers, first_servers
 
 JUDGE = Skill(name="judge", path=Path("judge.md"), runs_on="model", instructions="Judge it.", tools=[],
               time_limit=0.3, working_copy="none")
-LOOK = Skill(name="look", path=Path("look.md"), runs_on="agent", instructions="Look it up.", tools=["search_web"],
+LOOK = Skill(name="look", path=Path("look.md"), runs_on="harness", instructions="Look it up.", tools=["search_web"],
              time_limit=10, working_copy="base")
 
 MACHINE_WITH_WORK: dict[str, Any] = {
@@ -46,7 +46,7 @@ GOOD = {"ok": True, "result": {"notes": "fine"}, "log": "thought about it"}
 
 
 class Scripted:
-    """A Model or Agent stand-in that gives its replies in order, repeating the last. A reply
+    """A Model or Harness stand-in that gives its replies in order, repeating the last. A reply
     may be a function of the request."""
 
     def __init__(self, *replies: Any):
@@ -203,7 +203,7 @@ def test_the_orchestrator_can_ask_which_servers_a_states_first_worker_needs(tmp_
     assert first_servers(s.bench.project, "start") is None
 
 
-# Agent workers
+# Harness workers
 
 
 class Web:
@@ -237,7 +237,7 @@ def test_an_agent_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
         return GOOD
 
     git = git_module()
-    s = Setup(tmp_path, **{AGENT: Scripted(look), WEB_SEARCH: Web(), VERSION_CONTROL: git})
+    s = Setup(tmp_path, **{HARNESS: Scripted(look), WEB_SEARCH: Web(), VERSION_CONTROL: git})
     git.create_repository(s.bench.project.repository_path)
     s.shared.bridge = ToolBridge()
     try:

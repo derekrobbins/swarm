@@ -1,9 +1,9 @@
-name: fake-agent
+name: fake-harness
 version: 1.0.0
-description: Scripted Agent for testing Swarm without a model.
+description: Scripted Harness for testing Swarm without a model.
 provides:
-  agent: 1
-entry: fake_agent.py:create
+  harness: 1
+entry: fake_harness.py:create
 settings:
   script:
     type: string

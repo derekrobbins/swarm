@@ -1,4 +1,4 @@
-"""Contract suite for the Agent module type.
+"""Contract suite for the Harness module type.
 
 A module's contract.py arranges these scenarios: "report" (the worker reports
 {"answer": "42"}), "failure" (the model server fails the response), "no_report" (the run
@@ -22,7 +22,7 @@ from swarm.modules.contracts import BridgedTool
 from swarm.testing import probe
 from swarm.testing.requests import agent_request as request
 
-MODULE_TYPE = "agent"
+MODULE_TYPE = "harness"
 
 LOOKUP: BridgedTool = {
     "name": "lookup", "description": "Look up a value by its key.",
@@ -50,13 +50,13 @@ def test_a_run_that_never_reports_is_a_failure(subject, tmp_path):
 
 
 def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
-    agent = subject.make("hang")
+    harness = subject.make("hang")
     outcome = {}
-    t = threading.Thread(target=lambda: outcome.update(out=agent.run(request(tmp_path, run_id="7", time_limit=60.0))))
+    t = threading.Thread(target=lambda: outcome.update(out=harness.run(request(tmp_path, run_id="7", time_limit=60.0))))
     t.start()
     time.sleep(0.5)
     started = time.monotonic()
-    agent.cancel("7")
+    harness.cancel("7")
     t.join(10)
     assert not t.is_alive(), "the worker was still running 10s after cancel"
     assert time.monotonic() - started < 10
@@ -64,15 +64,15 @@ def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
 
 
 def test_the_module_ends_a_run_that_outlives_its_time_limit(subject, tmp_path):
-    agent = subject.make("hang")
+    harness = subject.make("hang")
     started = time.monotonic()
-    out = agent.run(request(tmp_path, run_id="8", time_limit=1.0))
+    out = harness.run(request(tmp_path, run_id="8", time_limit=1.0))
     assert out["ok"] is False
     assert time.monotonic() - started < 10
 
 
 def test_a_bridged_tool_reaches_swarm_through_the_tool_bridge(subject, tmp_path):
-    agent = subject.make("tool_call")
+    harness = subject.make("tool_call")
     calls: list[tuple[str, dict[str, Any]]] = []
 
     def serve(name: str, args: dict[str, Any]) -> Any:
@@ -82,7 +82,7 @@ def test_a_bridged_tool_reaches_swarm_through_the_tool_bridge(subject, tmp_path)
     bridge = ToolBridge()
     try:
         token = bridge.grant({"lookup"}, serve)
-        out = agent.run(request(tmp_path, bridged_tools=[LOOKUP], tool_bridge={"url": bridge.url, "token": token}))
+        out = harness.run(request(tmp_path, bridged_tools=[LOOKUP], tool_bridge={"url": bridge.url, "token": token}))
     finally:
         bridge.close()
     assert out["ok"] is True, out
@@ -92,11 +92,11 @@ def test_a_bridged_tool_reaches_swarm_through_the_tool_bridge(subject, tmp_path)
 def test_a_worker_process_starts_in_the_working_copy_behind_the_command_prefix_with_the_environment_it_is_given(
         subject, tmp_path, monkeypatch):
     monkeypatch.setenv("SWARM_CONTRACT_OPERATORS_OWN", "a credential of the operator's")
-    agent = subject.make("worker_process")
+    harness = subject.make("worker_process")
     started_file = tmp_path / "started.json"
     req = request(tmp_path, command_prefix=probe.prefix(str(started_file)),
                   environment={**worker_environment([]), "SWARM_CONTRACT_GIVEN": "yes"})
-    out = agent.run(req)
+    out = harness.run(req)
     assert out["ok"] is True, out
     assert started_file.exists(), "the worker's process was not started behind the command prefix"
     started = json.loads(started_file.read_text())

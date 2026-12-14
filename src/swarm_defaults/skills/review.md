@@ -1,6 +1,6 @@
 ---
 description: Review a change against its spec and the steering documents.
-runs_on: agent
+runs_on: harness
 tools: [read_files]
 time_limit: 900
 working_copy: item

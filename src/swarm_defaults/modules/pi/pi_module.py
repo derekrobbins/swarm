@@ -1,4 +1,4 @@
-"""Agent: each worker is one non-interactive Pi process.
+"""Harness: each worker is one non-interactive Pi process.
 
 Facts about Pi this relies on (read from its documentation at 1.10.0): it has no Python
 interface, so it runs as a subprocess in JSON mode; it does not signal a failed model

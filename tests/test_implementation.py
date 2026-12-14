@@ -6,14 +6,14 @@ import sys
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.occupy_first_ids()  # so item ids differ from item numbers
     h.new()
     return h

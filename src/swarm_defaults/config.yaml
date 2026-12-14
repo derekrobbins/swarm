@@ -32,7 +32,7 @@ profiles: {}
 
 modules:
   version_control: {module: git}
-  agent: {module: pi}
+  harness: {module: pi}
   model: {module: openai}
   web_search: {module: searxng}
 

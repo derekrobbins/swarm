@@ -35,7 +35,7 @@ def test_pi_runs_non_interactively_with_its_own_directories_and_explicit_trust(t
 
 
 def test_every_file_pi_is_pointed_at_is_in_the_runs_scratch_directory_or_the_modules_own(tmp_path):
-    # A Sandbox shows a worker its working copy, its scratch directory and the Agent module's
+    # A Sandbox shows a worker its working copy, its scratch directory and the Harness module's
     # directory, and may hide everything else.
     _, started, scratch = _run(tmp_path, "report")
     argv, env = started["argv"], started["env"]

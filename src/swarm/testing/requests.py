@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from swarm.environment import worker_environment
-from swarm.modules.contracts import AgentRequest, MirroredItem, ModelRequest
+from swarm.modules.contracts import HarnessRequest, MirroredItem, ModelRequest
 
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False,
@@ -33,15 +33,15 @@ def model_request(url: str = "http://127.0.0.1:9/v1", **changes: Any) -> ModelRe
     return {**request, **changes}  # type: ignore[typeddict-item]
 
 
-def agent_request(tmp_path: Path, **changes: Any) -> AgentRequest:
-    """An Agent request asking for {"answer": ...}, in a working copy under tmp_path whose
+def agent_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
+    """A Harness request asking for {"answer": ...}, in a working copy under tmp_path whose
     README.md holds the answer."""
     wc = tmp_path / "wc"
     wc.mkdir(exist_ok=True)
     (wc / "README.md").write_text("The answer is 42.\n", encoding="utf-8")
     scratch = tmp_path / "scratch"
     scratch.mkdir(exist_ok=True)
-    request: AgentRequest = {
+    request: HarnessRequest = {
         **model_request(instructions="Read README.md and report the answer.", time_limit=30.0),
         "tools": ["read_files"],
         "bridged_tools": [],

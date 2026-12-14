@@ -1,4 +1,4 @@
-"""A scripted Agent for testing Swarm without a model. See swarm.testing.script."""
+"""A scripted Harness for testing Swarm without a model. See swarm.testing.script."""
 
 from __future__ import annotations
 

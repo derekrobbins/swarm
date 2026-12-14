@@ -1,6 +1,6 @@
 ---
 description: Answer a question independently, without seeing any proposed answers.
-runs_on: agent
+runs_on: harness
 tools: [read_files]
 time_limit: 600
 working_copy: base

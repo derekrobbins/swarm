@@ -1,6 +1,6 @@
 ---
 description: Make the change an item's spec describes.
-runs_on: agent
+runs_on: harness
 tools: [read_files, edit_files, run_commands]
 time_limit: 1800
 working_copy: branch

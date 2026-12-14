@@ -6,18 +6,18 @@ import sys
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 LEAKS = f'"{sys.executable}" -c "import os, sys; sys.exit(1 if os.environ.get(\'OPERATOR_TOKEN\') else 0)"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
+def h(tmp_path, monkeypatch) -> Driver:
     monkeypatch.setenv("OPERATOR_TOKEN", "ghp_operators_own")
-    return Harness(tmp_path, monkeypatch)
+    return Driver(tmp_path, monkeypatch)
 
 
-def _agent_call(h: Harness, skill: str) -> dict:
+def _agent_call(h: Driver, skill: str) -> dict:
     return next(c for c in h.script.calls() if c["context"]["skill"] == skill)
 
 

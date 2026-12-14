@@ -8,15 +8,15 @@ import sys
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 from swarm.db import Db
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.script.write(LEAF)
     return h
 

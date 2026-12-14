@@ -41,7 +41,7 @@ def question(text: str, options: list[str], recommended: int = 0) -> dict[str, A
     return {"question": text, "options": options, "recommended": recommended, "tradeoffs": "some"}
 
 
-class Harness:
+class Driver:
     def __init__(self, tmp_path: Path, monkeypatch: Any):
         self.tmp = tmp_path
         self.home = tmp_path / "home"
@@ -57,7 +57,7 @@ class Harness:
             "default_model": "m",
             "module_sources": ["{defaults}/modules", str(FAKES_DIR)],
             "profiles": {
-                "fake-agent": {"default": {"script": str(self.script.dir)}},
+                "fake-harness": {"default": {"script": str(self.script.dir)}},
                 "fake-model": {"default": {"script": str(self.script.dir)}},
                 "fake-web-search": {"default": {"pages": {}}},
                 "fake-code-hosting": {"default": {"state": str(self.hosting_state)}},
@@ -65,7 +65,7 @@ class Harness:
             },
             "modules": {
                 "version_control": {"module": "git"},
-                "agent": {"module": "fake-agent"},
+                "harness": {"module": "fake-harness"},
                 "model": {"module": "fake-model"},
                 "web_search": {"module": "fake-web-search"},
                 "sandbox": None,

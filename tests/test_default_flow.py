@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    return Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    return Driver(tmp_path, monkeypatch)
 
 
 def test_new_project_has_a_repository_an_empty_configuration_and_agent_instructions(h):

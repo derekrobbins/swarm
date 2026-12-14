@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any, Final, NotRequired, Protocol, TypedDict
 
 VERSION_CONTROL: Final = "version_control"
-AGENT: Final = "agent"
+HARNESS: Final = "harness"
 MODEL: Final = "model"
 WEB_SEARCH: Final = "web_search"
 CODE_HOSTING: Final = "code_hosting"
@@ -25,7 +25,7 @@ SANDBOX: Final = "sandbox"
 # other version is refused at startup.
 CONTRACT_VERSIONS: dict[str, int] = {
     VERSION_CONTROL: 1,
-    AGENT: 1,
+    HARNESS: 1,
     MODEL: 1,
     WEB_SEARCH: 1,
     CODE_HOSTING: 1,
@@ -34,11 +34,11 @@ CONTRACT_VERSIONS: dict[str, int] = {
     SANDBOX: 1,
 }
 
-REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, AGENT, MODEL, WEB_SEARCH)
+REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, MODEL, WEB_SEARCH)
 OPTIONAL_TYPES: tuple[str, ...] = (CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
 ALL_TYPES = REQUIRED_TYPES + OPTIONAL_TYPES
 
-# Abstract tool names a skill may declare. Agent modules map the first three to their own
+# Abstract tool names a skill may declare. Harness modules map the first three to their own
 # tools; search_web is served by Swarm through the Web Search module.
 READ_FILES: Final = "read_files"
 EDIT_FILES: Final = "edit_files"
@@ -89,7 +89,7 @@ class VersionControl(Protocol):
     def is_merged(self, repository: str, branch: str, into: str) -> bool: ...
 
 
-# Workers: Agent and Model
+# Workers: Harness and Model
 
 
 class RunContext(TypedDict):
@@ -129,7 +129,7 @@ class ModelRequest(TypedDict):
 
 
 class BridgedTool(TypedDict):
-    """A tool that runs in Swarm's process, offered to an agent worker by name."""
+    """A tool that runs in Swarm's process, offered to a harness worker by name."""
 
     name: str
     description: str
@@ -150,7 +150,7 @@ class ToolBridgeRef(TypedDict):
     token: str
 
 
-class AgentRequest(ModelRequest):
+class HarnessRequest(ModelRequest):
     """One worker's job as a tool-using session in a working copy."""
 
     tools: list[str]  # abstract tool names the module maps to its own tools
@@ -172,8 +172,8 @@ class Outcome(TypedDict):
     log: NotRequired[str]
 
 
-class Agent(Protocol):
-    def run(self, request: AgentRequest) -> Outcome:
+class Harness(Protocol):
+    def run(self, request: HarnessRequest) -> Outcome:
         """Run one worker as an agent session and return how it ended.
 
         The worker's process starts in `working_copy`, behind `command_prefix`, with exactly
@@ -262,7 +262,7 @@ class Sandbox(Protocol):
         """The command words to put before a worker's command so it can write only inside
         working_copy and writable, can read but not write read_only, and cannot see anything
         else in the operator's home. A read_only path is shown even when it lies in that home:
-        Swarm lists the Agent module's own directory there."""
+        Swarm lists the Harness module's own directory there."""
         ...
 
 

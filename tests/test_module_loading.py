@@ -159,6 +159,6 @@ def test_a_profile_must_be_in_the_central_configuration_unless_it_is_the_default
 
 def test_a_module_may_only_be_chosen_for_a_module_type_it_provides(tmp_path):
     write_module(tmp_path)
-    config = bench.config({"modules": {"agent": {"module": "sample"}}})
-    with pytest.raises(ModuleError, match="module 'sample' is configured for agent but does not provide it"):
+    config = bench.config({"modules": {"harness": {"module": "sample"}}})
+    with pytest.raises(ModuleError, match="module 'sample' is configured for harness but does not provide it"):
         ProjectModules(ModuleLibrary([defaults_dir() / "modules", tmp_path]), config)

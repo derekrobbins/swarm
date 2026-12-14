@@ -2,7 +2,7 @@
 
 A state's step names a skill and the facts its worker reads and writes. Everything between
 that and the facts being recorded happens here: choosing the model, taking a model server,
-preparing a working copy, calling the Agent or Model module under a time limit Swarm
+preparing a working copy, calling the Harness or Model module under a time limit Swarm
 enforces itself, validating the result and sending back what was wrong (ADR 0004), trying a
 failed worker again, lending the worker its bridged tools for the length of the run, and
 keeping the history of every run.
@@ -26,7 +26,7 @@ from swarm.errors import Stall
 from swarm.facts import Recording, build_schema, check_result, record_result
 from swarm.items import ItemContext, Lifecycle
 from swarm.modules.contracts import (
-    AGENT, MODEL, SEARCH_WEB, WEB_SEARCH, AgentRequest, BridgedTool, ModelRequest, Outcome, SuppliesTools,
+    HARNESS, MODEL, SEARCH_WEB, WEB_SEARCH, HarnessRequest, BridgedTool, ModelRequest, Outcome, SuppliesTools,
 )
 from swarm.paths import Paths
 from swarm.project import ProjectContext
@@ -207,21 +207,21 @@ class Workers:
         if skill.runs_on == "model":
             return _call_with_time_limit(project.modules.get(MODEL).call, request, job.model.time_limit, grace, None)
         assert wc is not None
-        agent = project.modules.get(AGENT)
+        agent = project.modules.get(HARNESS)
         scratch = self.shared.paths.run_dir(run_id)
         scratch.mkdir(parents=True, exist_ok=True)
         bridged, handler = self._bridged_tools(skill, run_id)
         bridge = self.shared.bridge if bridged else None
         token = bridge.grant({t["name"] for t in bridged}, handler) if bridge else None
         module_tools = project.modules.tools()
-        agent_request: AgentRequest = {
+        agent_request: HarnessRequest = {
             **request,
-            "tools": [t for t in skill.tools if t != SEARCH_WEB and t not in module_tools],  # those the Agent module provides itself
+            "tools": [t for t in skill.tools if t != SEARCH_WEB and t not in module_tools],  # those the Harness module provides itself
             "bridged_tools": bridged,
             "tool_bridge": {"url": bridge.url, "token": token} if bridge and token else None,
             "working_copy": str(wc),
             "scratch": str(scratch),
-            "command_prefix": project.sandbox_prefix(wc, [str(scratch)], readable=self._module_files(AGENT)),
+            "command_prefix": project.sandbox_prefix(wc, [str(scratch)], readable=self._module_files(HARNESS)),
             "environment": worker_environment(config.worker_environment),
         }
         try:
