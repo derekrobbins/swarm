@@ -9,6 +9,31 @@ against its source, and nothing reaches your main branch without you.
 The vocabulary is defined in [GLOSSARY.md](GLOSSARY.md); the decisions that are hard to
 reverse are in [docs/adr/](docs/adr/).
 
+## Prerequisites
+
+Swarm itself needs Python 3.13 or newer and [uv](https://docs.astral.sh/uv/). The default
+configuration also needs the software its modules drive, installed on the machine that runs
+`swarm run`:
+
+- **git**, for Version Control.
+- **Pi**, for agent workers, which in turn needs **Node.js 22.19 or newer**. Install Node
+  first, then Pi as [its own instructions](https://github.com/earendil-works/pi) say, for
+  example `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`. Check with
+  `node --version` and `pi --version`.
+- **A model server** that speaks the OpenAI API and supports native tool calling, which Pi
+  relies on.
+- **SearXNG**, for web search, with JSON output enabled (`search: {formats: [html, json]}`
+  in its settings; it is off by default).
+- **bubblewrap** (`bwrap`), on Linux only, to confine agent workers.
+- For the optional GitHub module, a token from an environment variable or the `gh` login.
+
+On Linux the sandbox hides your home directory from agent workers, and Node and Pi are
+usually installed under it. See [Programs under your home directory](#programs-under-your-home-directory)
+before the first run.
+
+Any of these can be swapped for another module of the same module type; see
+[Modules](#modules).
+
 ## Install
 
 ```sh
@@ -71,6 +96,20 @@ swarm status                           # items, claims, stalls and what waits fo
 swarm answer 12 --option 2             # answer question item 12, or: --text "my own answer"
 swarm history 7                        # why an item went where it did
 swarm retry 7 | swarm reject 7 | swarm impact 7 5
+```
+
+`swarm run` prints what Swarm does as it happens: each worker run starting and ending, each
+move of an item from one state to another, each stall with its reason, and what you do from
+another terminal (`retry`, `answer`, `impact`). `swarm history <id>` shows the same for one
+item afterwards, with each worker's full log.
+
+```text
+14:02:07  myapp #1  classify started on desk with qwen (model, attempt 1)
+14:02:09  myapp #1  classify ok after 2.1s
+14:02:09  myapp #1  classify -> research (after classify)
+14:02:51  myapp #1  research failed after 42s: Pi exited with code 1: ...
+14:03:40  myapp #1  stalled: research failed 3 times; last error: Pi exited with code 1: ...
+14:05:12  myapp #1  retry: cleared by the operator
 ```
 
 When a top-level item is finished, Swarm opens one pull request for its integration branch
@@ -136,11 +175,72 @@ configuration, so add yours after the default set:
 module_sources: ["{defaults}/modules", ~/swarm-modules]
 ```
 
+An agent worker's process can count on reading three places, whatever the Sandbox hides: its
+working copy, the run's scratch directory, and the Agent module's own directory (read-only).
+A module that points its worker at a file keeps it in one of them.
+
 Check a module with:
 
 ```sh
 swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides
 ```
+
+## Programs under your home directory
+
+On Linux, agent workers run inside bubblewrap with your home directory replaced by an empty
+one, so a worker cannot read your files or credentials. Programs installed under your home
+disappear with it, and Node (through nvm) and Pi (through its installer) usually are. Two
+things must then be true for a worker to start.
+
+Swarm's own files need nothing from you: it has the sandbox show the Agent module's
+directory read-only, wherever Swarm is installed, so a worker can load what the module
+ships (Pi's extension, for one).
+
+**The sandbox shows the directories the programs live in.** Find where they really are:
+
+```sh
+readlink -f "$(which pi)" "$(which node)"
+# /home/you/.pi/agent/bin/pi
+# /home/you/.nvm/versions/node/v26.15.0/bin/node
+```
+
+and name each directory under your home in the central configuration. Workers see them
+read-only:
+
+```yaml
+profiles:
+  bubblewrap:
+    default:
+      expose: [~/.pi, ~/.nvm]
+```
+
+**`swarm run` is started with those programs on its `PATH`.** Workers get the `PATH` of the
+process that runs `swarm run`, not the one in your shell's startup files. nvm only adds
+Node to the `PATH` of interactive shells, so a service, a cron job, or a shell opened before
+Node was installed does not have it. Check in the shell that starts Swarm, or set `PATH` in
+the service's definition:
+
+```sh
+which pi node && swarm run
+```
+
+To see what a worker will see without running one, start a shell confined the same way,
+from the shell that starts Swarm. It should print both paths and Pi's version:
+
+```sh
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" \
+      --ro-bind ~/.pi ~/.pi --ro-bind ~/.nvm ~/.nvm \
+      -- sh -c 'command -v pi node && pi --version'
+```
+
+What each failure looks like in `swarm status`:
+
+| The stall says | What is wrong |
+| --- | --- |
+| `bwrap: execvp pi: No such file or directory` | Pi is not installed, not on the `PATH` of `swarm run`, or under a home directory that is not exposed. |
+| `/usr/bin/env: 'node': No such file or directory` | Pi started but cannot find Node: Node is not on the `PATH` of `swarm run`, or its directory is not exposed. |
+
+After fixing either, restart `swarm run` and clear the stall with `swarm retry <id>`.
 
 ## Develop
 

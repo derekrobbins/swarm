@@ -4,6 +4,8 @@ It picks resting items highest impact first, then closest to a terminal state, t
 oldest; skips claimed, stalled and resting items; and runs one transition per item, with
 each model server taking one worker at a time. Waiting (for blockers, children or the
 operator) is part of the state machine, not of the orchestrator.
+
+While it runs it prints what Swarm records about items, as it is recorded (see activity.py).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from swarm.activity import Activity
 from swarm.engine import Transition
 from swarm.items import Lifecycle, effective_impact
 from swarm.project import ProjectContext
@@ -35,15 +38,21 @@ class Orchestrator:
         self.running: dict[int, threading.Thread] = {}
         self._wake = threading.Event()
         self._last_sweep = 0.0
+        self.activity = Activity(self.db)
+        self._skipped: dict[str, str] = {}  # why each unreadable project was last skipped, so it is said once
 
     def run(self, until_idle: bool = False) -> None:
         contexts = self.startup()
         if not contexts and until_idle:
             return
+        names = [c.row["name"] for c in contexts.values()]
+        _say(f"Swarm is running for {len(names)} project{'' if len(names) == 1 else 's'}{': ' if names else ''}{', '.join(names)}."
+             + ("" if until_idle else " Stop it with Ctrl+C."))
         try:
             while True:
                 self.reap()
                 dispatched = self.dispatch(until_idle)
+                self.report()
                 if time.monotonic() - self._last_sweep > SWEEP_EVERY:
                     self.sweep()
                 if until_idle and not self.running and not dispatched:
@@ -55,6 +64,13 @@ class Orchestrator:
                 t.join()
             self.reap()
             self.sweep()
+            self.report()
+        _say("Nothing left to pick up.")
+
+    def report(self) -> None:
+        """Print what has been recorded about items since the last report."""
+        for line in self.activity.new():
+            _say(line)
 
     def startup(self) -> dict[int, ProjectContext]:
         """Release leftover claims, refuse bad modules or configuration, and clear leftover working copies."""
@@ -115,8 +131,11 @@ class Orchestrator:
             try:
                 project = self.swarm.project(p["id"])
             except SwarmError as e:
-                print(f"swarm: skipping project {p['name']!r}: {e}")
+                if self._skipped.get(p["name"]) != str(e):
+                    self._skipped[p["name"]] = str(e)
+                    _say(f"swarm: skipping project {p['name']!r}: {e}")
                 continue
+            self._skipped.pop(p["name"], None)
             states = project.config.states
             dist = distance_to_end(states)
             for item in self.db.items(p["id"]):
@@ -163,3 +182,7 @@ class Orchestrator:
             transition.run()
         finally:
             self._wake.set()
+
+
+def _say(line: str) -> None:
+    print(line, flush=True)

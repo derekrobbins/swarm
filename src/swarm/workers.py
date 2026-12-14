@@ -221,7 +221,7 @@ class Workers:
             "tool_bridge": {"url": bridge.url, "token": token} if bridge and token else None,
             "working_copy": str(wc),
             "scratch": str(scratch),
-            "command_prefix": project.sandbox_prefix(wc, [str(scratch)]),
+            "command_prefix": project.sandbox_prefix(wc, [str(scratch)], readable=self._module_files(AGENT)),
             "environment": worker_environment(config.worker_environment),
         }
         try:
@@ -229,6 +229,12 @@ class Workers:
         finally:
             if bridge and token:
                 bridge.revoke(token)
+
+    def _module_files(self, module_type: str) -> list[str]:
+        """The module's own directory. Its worker must be able to read it, since a module may
+        point the worker at files it ships, and it may be installed where a Sandbox hides."""
+        directory = self.project.modules.directory(module_type)
+        return [str(directory)] if directory else []
 
     def _bridged_tools(self, skill: Skill, run_id: int) -> tuple[list[BridgedTool], ToolHandler]:
         """The tools a worker reaches through the bridge, and the handler that serves them.

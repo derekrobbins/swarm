@@ -5,8 +5,13 @@ interface, so it runs as a subprocess in JSON mode; it does not signal a failed 
 response through its exit code and has no limit on turns or time, so this module reads the
 event stream and ends the process at the time limit; it assumes a large context window, so
 the model's window and compaction settings are declared; project trust must be given
-explicitly when non-interactive; and it relies on the server's native tool calling.
+explicitly when non-interactive; it relies on the server's native tool calling; and it
+refuses a provider without a key, so a model server that needs none is given a dummy one.
 Each worker gets its own agent and session directories, so the operator's Pi setup is untouched.
+
+A Sandbox may hide everything from a worker but its working copy, its scratch directory
+and this module's own directory, which Swarm asks it to show read-only. So every file Pi
+is pointed at is either written into scratch or, like the extension, part of this module.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from typing import Any
 
 EXTENSION = Path(__file__).with_name("swarm-extension.js")
 REPORT_TOOL = "swarm_report"
+NO_KEY = "no-key"
 LOG_TAIL = 60_000
 
 TOOL_MAP = {
@@ -100,6 +106,10 @@ class Pi:
         if server.get("api_key"):
             provider["apiKey"] = "$SWARM_MODEL_API_KEY"
             provider["authHeader"] = True
+        else:
+            # Pi will not run a provider it has no key for. For a server that needs none its
+            # documentation says to give a dummy key, which the server ignores.
+            provider["apiKey"] = NO_KEY
         (agent_dir / "models.json").write_text(json.dumps({"providers": {"swarm": provider}}), encoding="utf-8")
         settings = {
             "defaultProjectTrust": "never",

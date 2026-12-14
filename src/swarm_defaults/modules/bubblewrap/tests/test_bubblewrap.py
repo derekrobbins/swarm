@@ -30,3 +30,13 @@ def test_exposed_paths_are_shown_read_only(tmp_path):
     prefix = _module(expose=[str(tools)]).command_prefix(str(tmp_path), [], [])
     i = prefix.index(str(tools))
     assert prefix[i - 1] == "--ro-bind"
+
+
+def test_a_read_only_path_under_the_hidden_home_is_shown_again(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "module").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    prefix = _module().command_prefix(str(tmp_path / "wc"), [], [str(home / "module")])
+    hidden, shown = prefix.index("--tmpfs"), prefix.index(str(home / "module"))
+    assert prefix[hidden + 1] == str(home)
+    assert prefix[shown - 1] == "--ro-bind" and shown > hidden  # mounted after the empty home, so it is there

@@ -34,6 +34,17 @@ def test_pi_runs_non_interactively_with_its_own_directories_and_explicit_trust(t
     assert Path(started["cwd"]).resolve() == (tmp_path / "wc").resolve()
 
 
+def test_every_file_pi_is_pointed_at_is_in_the_runs_scratch_directory_or_the_modules_own(tmp_path):
+    # A Sandbox shows a worker its working copy, its scratch directory and the Agent module's
+    # directory, and may hide everything else.
+    _, started, scratch = _run(tmp_path, "report")
+    argv, env = started["argv"], started["env"]
+    for path in [argv[argv.index("--agent-dir") + 1], argv[argv.index("--session-dir") + 1],
+                 env["SWARM_RESULT_SCHEMA"], env["SWARM_TOOLS"]]:
+        assert scratch.resolve() in Path(path).resolve().parents, f"{path} is outside the run's scratch directory"
+    assert Path(argv[argv.index("-e") + 1]).resolve() == (HERE.parent / "swarm-extension.js").resolve()
+
+
 def test_the_model_server_and_context_window_are_declared_to_pi(tmp_path):
     _, started, scratch = _run(tmp_path, "report")
     models = json.loads((scratch / "pi-agent" / "models.json").read_text())
@@ -45,6 +56,16 @@ def test_the_model_server_and_context_window_are_declared_to_pi(tmp_path):
     assert started["env"]["SWARM_MODEL_API_KEY"] == "sekrit-key"
     settings = json.loads((scratch / "pi-agent" / "settings.json").read_text())
     assert settings["compaction"]["reserveTokens"] < 32768 and settings["defaultProjectTrust"] == "never"
+
+
+def test_a_model_server_that_needs_no_key_is_declared_with_a_stand_in_key(tmp_path):
+    # Pi refuses to run a provider it has no key for ("No API key found for swarm"), and its
+    # documentation says to give a server that needs none a dummy key, which the server ignores.
+    _, started, scratch = _run(tmp_path, "report", server={"url": "http://gpu:8080/v1", "api_key": None})
+    provider = json.loads((scratch / "pi-agent" / "models.json").read_text())["providers"]["swarm"]
+    key = provider["apiKey"]
+    assert key and not key.startswith(("$", "!")), "the key must be a literal Pi can use as it stands"
+    assert "authHeader" not in provider
 
 
 def test_abstract_tools_map_to_pi_tools_and_the_reporting_tool_is_always_offered(tmp_path):

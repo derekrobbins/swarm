@@ -157,7 +157,7 @@ class AgentRequest(ModelRequest):
     bridged_tools: list[BridgedTool]  # offered to the worker by name, and called through tool_bridge
     tool_bridge: ToolBridgeRef | None  # None when there are no bridged tools
     working_copy: str  # the worker's process starts in this directory
-    scratch: str  # a directory for this run's own files
+    scratch: str  # a directory for this run's own files; with the module's own directory, the only place to keep files the worker is pointed at
     command_prefix: list[str]  # command words the worker's process is started behind (a Sandbox's confinement)
     environment: dict[str, str]  # the only variables of the operator's the worker's process may be given
 
@@ -260,7 +260,9 @@ class Sandbox(Protocol):
 
     def command_prefix(self, working_copy: str, writable: list[str], read_only: list[str]) -> list[str]:
         """The command words to put before a worker's command so it can write only inside
-        working_copy and writable, cannot write read_only, and cannot see the operator's home."""
+        working_copy and writable, can read but not write read_only, and cannot see anything
+        else in the operator's home. A read_only path is shown even when it lies in that home:
+        Swarm lists the Agent module's own directory there."""
         ...
 
 

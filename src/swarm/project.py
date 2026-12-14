@@ -60,8 +60,9 @@ class ProjectContext:
                               "or set `modules: {sandbox: null}` to run agent workers unconfined")
         return sandbox
 
-    def sandbox_prefix(self, working_copy: Path, writable: list[str]) -> list[str]:
-        """The command prefix that confines a worker process, or [] without a Sandbox."""
+    def sandbox_prefix(self, working_copy: Path, writable: list[str], readable: list[str]) -> list[str]:
+        """The command prefix that confines a worker process, or [] without a Sandbox. The
+        worker may write `writable` and must be able to read `readable`, wherever it is."""
         try:
             sandbox = self.sandbox()
         except ConfigError as e:
@@ -70,5 +71,7 @@ class ProjectContext:
             return []
         # The project's own repository is read-only: a worker that could write its hooks or
         # refs would act through Swarm's own version control commands.
-        read_only = list(dict.fromkeys([str(working_copy / PROTECTED_DIR), self.repository_path, str(self.folder / PROTECTED_DIR)]))
+        read_only = list(dict.fromkeys([
+            str(working_copy / PROTECTED_DIR), self.repository_path, str(self.folder / PROTECTED_DIR), *readable,
+        ]))
         return list(sandbox.command_prefix(str(working_copy), writable, read_only))

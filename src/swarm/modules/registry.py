@@ -93,6 +93,11 @@ class ProjectModules:
     def has(self, module_type: str) -> bool:
         return module_type in self._dirs
 
+    def directory(self, module_type: str) -> Path | None:
+        """Where the module chosen for a module type is installed, or None if none is chosen."""
+        md = self._dirs.get(module_type)
+        return md.path if md else None
+
     def load_all(self) -> None:
         """Load every configured module now, so a bad module is refused at startup."""
         for t in self._dirs:

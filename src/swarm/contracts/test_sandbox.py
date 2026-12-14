@@ -14,6 +14,7 @@ import pytest
 MODULE_TYPE = "sandbox"
 
 WRITE = "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('x')"
+READ = "import pathlib,sys; pathlib.Path(sys.argv[1]).read_text()"
 
 
 def _dirs(tmp_path):
@@ -52,3 +53,22 @@ def test_a_confined_command_cannot_write_read_only_paths_or_outside_its_working_
     assert not (wc / ".swarm" / "config.yaml").exists()
     assert _run(prefix, outside).returncode != 0
     assert not outside.exists()
+
+
+def test_a_confined_command_sees_the_read_only_paths_under_the_operators_home_and_nothing_else_there(
+        subject, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "module").mkdir(parents=True)
+    (home / "module" / "extension.js").write_text("x")
+    (home / "credentials").write_text("x")
+    monkeypatch.setenv("HOME", str(home))
+    sandbox = subject.make("confines")
+    wc, scratch = _dirs(tmp_path)
+    prefix = sandbox.command_prefix(str(wc), [str(scratch)], [str(home / "module")])
+
+    def reads(path):
+        return subprocess.run([*prefix, sys.executable, "-c", READ, str(path)], capture_output=True, text=True).returncode == 0
+
+    assert reads(home / "module" / "extension.js")
+    assert not reads(home / "credentials")
+    assert _run(prefix, home / "module" / "extension.js").returncode != 0

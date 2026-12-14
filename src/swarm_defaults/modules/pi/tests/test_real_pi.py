@@ -37,7 +37,7 @@ def _tool_call_stream(name, args):
 
 def _request(tmp_path, url):
     return agent_request(tmp_path, instructions="Report the answer.", inputs="What is the answer?", time_limit=60,
-                         server={"url": url, "api_key": "local"},
+                         server={"url": url, "api_key": None},  # a local model server usually needs no key
                          model={"id": "stand-in", "context_window": 16384, "thinking": None})
 
 

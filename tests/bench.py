@@ -35,6 +35,9 @@ class StandInModules:
     def has(self, module_type: str) -> bool:
         return module_type in self.by_type
 
+    def directory(self, module_type: str) -> Path | None:
+        return None
+
     def get(self, module_type: str) -> Any:
         return self.by_type.get(module_type)
 

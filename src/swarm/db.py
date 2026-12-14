@@ -403,6 +403,33 @@ class Db:
     def add_event(self, item_id: int, kind: str, detail: str | None = None) -> None:
         self.x("INSERT INTO events(item_id, kind, detail, created_at) VALUES (?,?,?,?)", (item_id, kind, detail, now()))
 
+    # What was recorded, across every item, for reporting it as it happens
+
+    def last_recorded(self) -> tuple[int, int, int]:
+        """The newest transition, run and event recorded so far."""
+        row = self.one("SELECT (SELECT COALESCE(MAX(id), 0) FROM transitions), (SELECT COALESCE(MAX(id), 0) FROM runs),"
+                       " (SELECT COALESCE(MAX(id), 0) FROM events)")
+        assert row is not None
+        return (row[0], row[1], row[2])
+
+    def recorded_after(self, transition: int, run: int, event: int) -> tuple[list[sqlite3.Row], list[sqlite3.Row], list[sqlite3.Row]]:
+        """The transitions, runs and events recorded after those, each with its item's
+        title and request and its project's name."""
+        return (self._recorded("transitions", "r.id > ?", (transition,)), self._recorded("runs", "r.id > ?", (run,)),
+                self._recorded("events", "r.id > ?", (event,)))
+
+    def ended_runs(self, run_ids: Iterable[int]) -> list[sqlite3.Row]:
+        """Those of the given runs that have ended."""
+        ids = list(run_ids)
+        if not ids:
+            return []
+        return self._recorded("runs", f"r.ended_at IS NOT NULL AND r.id IN ({','.join('?' * len(ids))})", tuple(ids))
+
+    def _recorded(self, table: str, where: str, params: tuple[Any, ...]) -> list[sqlite3.Row]:
+        return self.q(
+            f"SELECT r.*, i.title, i.request, p.name AS project FROM {table} r JOIN items i ON i.id = r.item_id"
+            f" JOIN projects p ON p.id = i.project_id WHERE {where} ORDER BY r.id", params)
+
     def history(self, item_id: int) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for r in self.q("SELECT * FROM transitions WHERE item_id=?", (item_id,)):
