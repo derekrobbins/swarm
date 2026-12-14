@@ -198,7 +198,8 @@ class Swarm:
     def _create(self, effect: CreateEffect, row: Any, text: str | None) -> int:
         if not text or not text.strip():
             raise SwarmError("say what the item is")
-        return self.lifecycle(row["id"]).create(row["id"], text.strip(), effect.state, kind=effect.kind)
+        item_id = self.lifecycle(row["id"]).create(row["id"], text.strip(), effect.state, kind=effect.kind)
+        return self.item_row(item_id)["number"]
 
     def _set(self, name: str, effect: SetEffect, project: ProjectContext, item: Any, text: str | None, option: int | None) -> None:
         if item["state"] not in effect.states:

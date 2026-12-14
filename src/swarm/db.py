@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS repositories (
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id),
+    number INTEGER NOT NULL,  -- the item number: its place in its project's one sequence, from 1
     parent_id INTEGER REFERENCES items(id),
     via TEXT,
     request TEXT NOT NULL,
@@ -51,7 +52,8 @@ CREATE TABLE IF NOT EXISTS items (
     rest_until REAL NOT NULL DEFAULT 0,
     wakes INTEGER NOT NULL DEFAULT 0,
     visit_epoch INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    UNIQUE (project_id, number)
 );
 CREATE TABLE IF NOT EXISTS blockers (
     item_id INTEGER NOT NULL REFERENCES items(id),
@@ -157,10 +159,12 @@ class Db:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.executescript(SCHEMA)
             columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(items)")}
-            if "wakes" not in columns:  # a db made before items counted their wakes
-                self._conn.execute("ALTER TABLE items ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0")
+            if columns and "number" not in columns:
+                self._conn.close()
+                raise SwarmError(f"{path} was made by an older Swarm, before items were numbered within their"
+                                 " project, and cannot be upgraded; delete it to start afresh")
+            self._conn.executescript(SCHEMA)
 
     def close(self) -> None:
         with self._lock:
@@ -250,9 +254,9 @@ class Db:
     ) -> int:
         with self.tx() as c:
             iid = c.execute(
-                "INSERT INTO items(project_id, parent_id, via, request, title, kind, impact, state, depth, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (project_id, parent_id, via, request, title, kind, impact, state, depth, now()),
+                "INSERT INTO items(project_id, number, parent_id, via, request, title, kind, impact, state, depth, created_at)"
+                " VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM items WHERE project_id=?),?,?,?,?,?,?,?,?,?)",
+                (project_id, project_id, parent_id, via, request, title, kind, impact, state, depth, now()),
             ).lastrowid
             c.execute(
                 "INSERT INTO transitions(item_id, from_state, to_state, reason, created_at) VALUES (?,?,?,?,?)",
@@ -263,6 +267,9 @@ class Db:
 
     def item(self, item_id: int) -> sqlite3.Row | None:
         return self.one("SELECT * FROM items WHERE id=?", (item_id,))
+
+    def item_by_number(self, project_id: int, number: int) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM items WHERE project_id=? AND number=?", (project_id, number))
 
     def items(self, project_id: int | None = None) -> list[sqlite3.Row]:
         if project_id is None:

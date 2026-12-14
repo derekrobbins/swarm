@@ -150,8 +150,9 @@ def main(argv: list[str] | None = None) -> int:
         from swarm.modules.testing import run_module_tests
 
         return run_module_tests(args.path, args.pytest_args)
-    swarm = Swarm()
+    swarm: Swarm | None = None
     try:
+        swarm = Swarm()
         if getattr(args, "configured", False):
             text = getattr(args, "text", None) or getattr(args, "value", None)
             _print_command(swarm.command(args.command, args.target, text, getattr(args, "option", None)))
@@ -188,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     finally:
-        swarm.close()
+        if swarm is not None:
+            swarm.close()
     return 0
 
 

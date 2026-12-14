@@ -20,6 +20,10 @@ _Avoid_: Project (as a synonym)
 A unit of work that can be completed, such as a feature request, bug report, research question, constraint or preference statement.
 _Avoid_: Ticket, issue, job, task (as a synonym)
 
+**Item number**:
+An item's number within its project, counting from 1. An item is named by its project and its number.
+_Avoid_: ID, ticket number
+
 **Kind**:
 What an item is (feature, bug, research question, constraint and so on), as distinct from where it is in the flow.
 _Avoid_: Type, category
