@@ -1,1 +1,103 @@
-# swarm
+# Swarm
+
+Swarm manages multiple agentic workers through a software development workflow in which
+requests are expanded, then decomposed until each piece of work is small, well scoped and
+well defined. It is built for local models on your own hardware: every worker does one
+narrow job, every result is validated against a schema, every research finding is checked
+against its source, and nothing reaches your main branch without you.
+
+The vocabulary is defined in [GLOSSARY.md](GLOSSARY.md); the decisions that are hard to
+reverse are in [docs/adr/](docs/adr/).
+
+## Install
+
+```sh
+uv tool install .
+```
+
+## Configure
+
+Swarm reads one central file: `config.yaml` in the platform's configuration directory
+(`~/.config/swarm/` on Linux, `~/Library/Application Support/swarm/` on macOS), or
+`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set. It holds only how to reach
+your model servers and which modules to use:
+
+```yaml
+projects_dir: ~/projects
+
+model_servers:
+  desk:   {url: http://desk.local:8080/v1}
+  laptop: {url: http://localhost:8080/v1, api_key: {env: LAPTOP_KEY}}
+
+models:
+  qwen: {id: qwen4-35b-a3b, servers: [desk, laptop], context_window: 32768}
+default_model: qwen
+
+modules:
+  web_search: {module: searxng}
+  code_hosting: {module: github, profile: personal}   # optional
+
+profiles:
+  searxng: {default: {url: http://localhost:8888}}
+  github:  {personal: {owner: me, token: {login: gh}}}
+```
+
+Each model server runs one worker at a time, so adding a server adds capacity. Secrets are
+named by where they come from (`{env: NAME}` or `{login: gh}`), never written in the file.
+
+Each project has `.swarm/config.yaml`, which overrides the central file key by key. At the
+least, set the command that proves a change works:
+
+```yaml
+verification: uv run pytest
+```
+
+## Use
+
+```sh
+swarm new myapp                        # create and register a project
+swarm propose myapp "add a dark mode"  # propose work in plain language
+swarm research myapp "which charting library suits us?"
+swarm run                              # start the orchestrator (foreground)
+swarm status                           # items, claims, stalls and questions for you
+swarm answer 12 --option 2             # or: --text "my own answer"
+swarm history 7                        # why an item went where it did
+swarm retry 7 | swarm reject 7 | swarm impact 7 5
+```
+
+When a top-level item is finished, Swarm opens one pull request for its integration branch
+(or, without Code Hosting, leaves the branch `swarm/<item>` for you to merge). Once you
+merge it, Swarm marks the item done.
+
+## The workflow is configuration
+
+The default state machine lives in [src/swarm/default_config.yaml](src/swarm/default_config.yaml).
+Nothing in Swarm's code knows its states. A state lists the work it waits for (skills,
+or Swarm's own actions `resolve`, `operator`, `wait` and `merge`), the states it may lead
+to in order, and the requirements for entering it, written from a fixed set of named
+checks. Override one state in a project, or replace the whole machine.
+
+Skills are Markdown files with front matter that names the runner (an agent session or one
+model call), model, tools, time limit, the facts the worker sees and the result fields it
+returns. The built-in set is in [src/swarm/skills/](src/swarm/skills/); a file of the same
+name in the central `skills/` directory or a project's `.swarm/skills/` replaces it.
+
+## Modules
+
+Every external dependency is a module behind a module type: Version Control (git), Agent
+(Pi), Model (any OpenAI-compatible server), Web Search (SearXNG), and optionally Code
+Hosting, Issue Tracking and Project Management (GitHub) and Sandbox (bubblewrap, Linux).
+A module is a directory with a `module.yaml` manifest; the built-in ones in
+[src/swarm/modules/builtin/](src/swarm/modules/builtin/) are written the same way as yours.
+Add your own with `module_sources` in the central configuration, and check it with:
+
+```sh
+swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides
+```
+
+## Develop
+
+```sh
+uv run pytest     # needs no model server and no network
+uv run pyright
+```
