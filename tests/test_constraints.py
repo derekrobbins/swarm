@@ -80,7 +80,7 @@ def test_without_conflicts_it_is_one_change_recording_it_in_a_steering_document(
     item = _constraint(h, kind)
     h.run()
     assert h.path(item) == [
-        "classify", "research", "expand", "conflicts", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
+        "classify", "expand", "conflicts", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
     ]
     assert h.history(item)["children"] == []
     assert h.item(item)["awaiting"] is None
@@ -94,7 +94,7 @@ def test_a_constraint_that_drafts_no_steering_document_cannot_be_specified(h):
     h.script.add(f"find-conflicts#{cid}", {"result": NO_CONFLICTS})
     h.propose("store every date in UTC")
     h.run()
-    assert h.path(cid)[6:9] == ["record", "record", "spec"]
+    assert h.path(cid)[5:8] == ["record", "record", "spec"]
 
 
 def test_in_flight_plans_that_conflict_are_sent_back_without_asking_and_resume_once_it_is_merged(h):
@@ -108,7 +108,7 @@ def test_in_flight_plans_that_conflict_are_sent_back_without_asking_and_resume_o
     assert f"id: {q}\n" not in check["inputs"] and f"id: {constraint}\n" not in check["inputs"]
 
     assert "ask-rework" not in h.path(constraint)
-    assert h.path(constraint)[3:6] == ["conflicts", "send-back", "grill-arch"]
+    assert h.path(constraint)[2:5] == ["conflicts", "send-back", "grill-arch"]
     assert h.item(feature)["state"] == "queued"
     assert h.history(feature)["blockers"] == [constraint]
     assert h.item(q)["state"] == "ask-operator"  # a question is a decision, not work: it stays
@@ -155,7 +155,7 @@ def test_rework_makes_one_child_per_conflict_after_the_steering_document_and_sen
     assert "Set rework_existing on item" in h.cli("rework", str(constraint), "yes")
     h.run()
 
-    assert h.path(constraint)[3:7] == ["conflicts", "ask-rework", "send-back", "grill-arch"]
+    assert h.path(constraint)[2:6] == ["conflicts", "ask-rework", "send-back", "grill-arch"]
     assert h.item(feature)["state"] == "queued"
     assert h.history(feature)["blockers"] == [constraint]
 
@@ -182,7 +182,7 @@ def test_without_rework_the_constraint_is_one_change_and_written_code_stays(h):
     h.run()
     h.cli("rework", str(constraint), "no")
     h.run()
-    assert h.path(constraint)[3:6] == ["conflicts", "ask-rework", "grill-arch"]
+    assert h.path(constraint)[2:5] == ["conflicts", "ask-rework", "grill-arch"]
     assert h.history(constraint)["children"] == []
     assert h.path(constraint)[-1] == "merge"
     assert h.item(feature)["state"] == "merge"

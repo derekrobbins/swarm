@@ -44,6 +44,7 @@ class ItemView:
     facts: dict[str, Any] = field(default_factory=dict)
     children: list[Related] = field(default_factory=list)
     blockers: list[Related] = field(default_factory=list)
+    visits: dict[str, int] = field(default_factory=dict)  # entries into each state since the item last started afresh
 
     def as_data(self) -> CheckedItem:
         return {
@@ -117,6 +118,10 @@ _WITH_ARG: dict[str, Callable[[ItemView, Any], bool]] = {
     "fact_empty": lambda i, a: _empty(i.fact(a)),
     "fact_not_empty": lambda i, a: not _empty(i.fact(a)),
     "facts_equal": lambda i, a: i.fact(a[0]) is not None and i.fact(a[0]) == i.fact(a[1]),
+    # A fact holds this value: {fact_is: [fact, value]}.
+    "fact_is": lambda i, a: i.fact(a[0]) is not None and i.fact(a[0]) == a[1],
+    # The item has entered the state fewer than `count` times: {visits_below: {state: s, count: n}}.
+    "visits_below": lambda i, a: i.visits.get(a["state"], 0) < a["count"],
     "completed": lambda i, a: i.facts.get(f"completed:{a}") is True,
     "origin_is": lambda i, a: i.origin == a,
     # Every child (optionally only those a fact created) is in one of these states.
@@ -157,6 +162,13 @@ def _validate_entry(entry: Any, where: str, module_checks: dict[str, ModuleCheck
             return
         if name == "facts_equal" and not (isinstance(arg, list) and len(arg) == 2):
             raise ConfigError(f"{where}: facts_equal takes two fact names, as {{facts_equal: [a, b]}}")
+        if name == "fact_is" and not (isinstance(arg, list) and len(arg) == 2 and isinstance(arg[0], str)):
+            raise ConfigError(f"{where}: fact_is takes a fact name and a value, as {{fact_is: [fact, value]}}")
+        if name == "visits_below" and not (
+            isinstance(arg, dict) and set(arg) == {"state", "count"} and isinstance(arg["state"], str)
+            and isinstance(arg["count"], int) and not isinstance(arg["count"], bool)
+        ):
+            raise ConfigError(f"{where}: visits_below takes a state and a count, as {{visits_below: {{state: s, count: n}}}}")
         if name in _WITH_ARG or name in _OPTIONAL_ARG:
             return
         if name in _NO_ARG:

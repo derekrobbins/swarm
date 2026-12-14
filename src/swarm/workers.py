@@ -116,7 +116,7 @@ class Workers:
         model = _choose_model(config, skill)
         if model is None:
             raise Stall(f"no model is configured for skill {skill.name!r}")
-        schema = build_schema("-".join(step.writes), {name: config.facts[name] for name in step.writes}, config.kinds)
+        schema = build_schema("-".join(step.writes), {name: config.facts[name] for name in step.writes}, config.kinds, config.facts)
         job = _Job(skill, model, self.item.render_inputs(step.reads), schema, step.writes)
         attempts = config.limits.worker_retries + 1
         error = ""

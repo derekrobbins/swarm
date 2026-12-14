@@ -34,7 +34,7 @@ CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_server
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
 ACTIONS = (
     "wait", "set_facts", "record_change", "verify", "merge_branch", "publish", "await_merge",
-    "send_back", "create_children",
+    "send_back", "create_children", "note",
 )
 
 # Commands that act on Swarm itself rather than on the state machine; configuration
@@ -84,7 +84,7 @@ class Limits(_Strict):
     worker_retries: int = Field(default=2, ge=0)
     validation_retries: int = Field(default=2, ge=0)
     visit_limit: int = Field(default=6, ge=1)
-    depth_limit: int = Field(default=3, ge=0)
+    depth_limit: int = Field(default=5, ge=0)
     poll_interval: float = Field(default=60, ge=0)
     verification_timeout: float = Field(default=1800, gt=0)
     time_limit_grace: float = Field(default=10, ge=0)

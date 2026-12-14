@@ -27,8 +27,7 @@ def verify_file_exists(name: str) -> str:
 
 LEAF = {
     "classify": [{"result": {"kind": "feature", "impact": 3, "title": "Add a greeting"}}],
-    "research": [{"result": {"findings": [], "questions": []}}],
-    "expand": [{"result": {"description": "Write hello.txt.", "unknowns": []}}],
+    "expand": [{"result": {"description": "Write hello.txt.", "research_requests": []}}],
     "grill-arch": [{"result": {"questions": []}}],
     "grill": [{"result": {"questions": []}}],
     "record": [{"result": {"drafts": []}}],

@@ -29,7 +29,7 @@ def test_items_are_picked_up_highest_impact_first(h):
         h.script.add(f"classify#{item_id}", {"result": {"kind": "feature", "impact": impact, "title": f"i{item_id}"}})
     low, high, mid = h.propose("low"), h.propose("high"), h.propose("mid")
     h.run()
-    order = sorted((low, high, mid), key=lambda i: _first_run(h, i, "research"))
+    order = sorted((low, high, mid), key=lambda i: _first_run(h, i, "expand"))
     assert order == [high, mid, low]
 
 
@@ -50,7 +50,7 @@ def test_the_operators_impact_wins_over_the_workers(h):
     h.cli("impact", str(b), "5")
     h.run()
     assert h.item(b)["impact"] == 5 and h.item(a)["impact"] == 3
-    assert _first_run(h, b, "research") < _first_run(h, a, "research")
+    assert _first_run(h, b, "expand") < _first_run(h, a, "expand")
     assert "impact" in h.history(b)["facts"]  # the worker's own judgment is still recorded
 
 
@@ -139,4 +139,4 @@ def test_an_item_with_no_impact_does_not_jump_ahead_of_important_work(h):
     h.cli("impact", str(important), "5")
     question = h.research("which library?")
     h.run()
-    assert _first_run(h, important, "classify") < _first_run(h, question, "research")
+    assert _first_run(h, important, "classify") < _first_run(h, question, "expand")

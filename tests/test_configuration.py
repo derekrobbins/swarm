@@ -152,7 +152,7 @@ def test_an_invalid_requirement_is_refused_before_anything_runs(h):
 
 
 def test_a_state_naming_a_missing_skill_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"expand": {"skill": "nonexistent"}}})
+    h.write_project_config({"verification": PASS, "states": {"grill": {"skill": "nonexistent"}}})
     assert "uses skill 'nonexistent', which does not exist" in h.cli("run", "--until-idle", expect=1)
 
 
@@ -251,9 +251,9 @@ def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
 
 
 def test_every_fact_a_step_writes_or_reads_is_defined_once_in_the_facts_table(h):
-    h.write_project_config({"verification": PASS, "states": {"expand": {"writes": ["description", "sketch"]}}})
+    h.write_project_config({"verification": PASS, "states": {"grill": {"writes": ["questions", "sketch"]}}})
     assert "names fact 'sketch', which is not in the facts table" in h.cli("propose", "app", "x", expect=1)
-    h.write_project_config({"verification": PASS, "states": {"expand": {"reads": ["request", "mood"]}}})
+    h.write_project_config({"verification": PASS, "states": {"grill": {"reads": ["request", "mood"]}}})
     assert "reads 'mood', which is neither an item property nor in the facts table" in h.cli("propose", "app", "x", expect=1)
 
 
