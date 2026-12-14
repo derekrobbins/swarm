@@ -13,10 +13,13 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from swarm.engine import Env, Transition
+from swarm.actions import REGISTRY
+from swarm.engine import Transition
+from swarm.items import effective_impact
+from swarm.project import ProjectContext
+from swarm.workers import choose_model
 from swarm.errors import SwarmError
 from swarm.machine import distance_to_done
-from swarm.modules.contracts import VERSION_CONTROL
 
 if TYPE_CHECKING:
     from swarm.app import Swarm
@@ -34,8 +37,8 @@ class Orchestrator:
         self._last_sweep = 0.0
 
     def run(self, until_idle: bool = False) -> None:
-        envs = self.startup()
-        if not envs and until_idle:
+        contexts = self.startup()
+        if not contexts and until_idle:
             return
         try:
             while True:
@@ -53,22 +56,22 @@ class Orchestrator:
             self.reap()
             self.sweep()
 
-    def startup(self) -> dict[int, Env]:
+    def startup(self) -> dict[int, ProjectContext]:
         """Release leftover claims, refuse bad modules or configuration, and clear leftover working copies."""
         self.db.release_all_claims()
         self.db.x("UPDATE items SET rest_until=0")
-        envs = {}
+        contexts = {}
         for p in self.db.projects():
             try:
-                env = self.swarm.checked_env(p["id"])
-                env.sandbox()
-                envs[p["id"]] = env
+                project = self.swarm.checked_project(p["id"])
+                project.sandbox()
+                contexts[p["id"]] = project
             except SwarmError as e:
                 raise SwarmError(f"project {p['name']!r}: {e}") from e
-        self.sweep(envs)
-        return envs
+        self.sweep(contexts)
+        return contexts
 
-    def sweep(self, envs: dict[int, Env] | None = None) -> None:
+    def sweep(self, contexts: dict[int, ProjectContext] | None = None) -> None:
         """Remove every working copy with no live claim, including any left by a crash."""
         self._last_sweep = time.monotonic()
         root = self.swarm.paths.working_copies_dir
@@ -76,17 +79,17 @@ class Orchestrator:
             if wc["claim"] is None:
                 self._remove(wc["location"], wc["repository_id"], wc["path"])
         for p in self.db.projects():
-            env = (envs or {}).get(p["id"])
+            project = (contexts or {}).get(p["id"])
             try:
-                env = env or self.swarm.env(p["id"])
-                vc = env.modules.get(VERSION_CONTROL)
+                project = project or self.swarm.project(p["id"])
+                vc = project.vc
                 known = {w["path"] for w in self.db.working_copies()}
-                for path in vc.list_working_copies(env.repo_path):
+                for path in vc.list_working_copies(project.repo_path):
                     resolved = Path(path).resolve()
                     if root.resolve() in resolved.parents and str(path) not in known and not any(
                         Path(k).resolve() == resolved for k in known
                     ):
-                        vc.remove_working_copy(env.repo_path, path)
+                        vc.remove_working_copy(project.repo_path, path)
             except Exception:
                 continue
 
@@ -94,7 +97,7 @@ class Orchestrator:
         for p in self.db.projects():
             if self.db.repository(p["id"])["id"] == repository_id:
                 try:
-                    self.swarm.env(p["id"]).modules.get(VERSION_CONTROL).remove_working_copy(repo, path)
+                    self.swarm.project(p["id"]).vc.remove_working_copy(repo, path)
                 except Exception:
                     pass
         self.db.remove_working_copy(path)
@@ -105,55 +108,51 @@ class Orchestrator:
                 t.join()
                 del self.running[item_id]
 
-    def candidates(self, until_idle: bool) -> list[tuple[tuple[Any, ...], Env, Any]]:
+    def candidates(self, until_idle: bool) -> list[tuple[tuple[Any, ...], ProjectContext, Any]]:
         now = time.time()
         out = []
         for p in self.db.projects():
             try:
-                env = self.swarm.env(p["id"])
+                project = self.swarm.project(p["id"])
             except SwarmError as e:
                 print(f"swarm: skipping project {p['name']!r}: {e}")
                 continue
-            states = env.config.states
-            dist = distance_to_done(states, env.config.done_state)
-            done = env.config.done_state
+            states = project.config.states
+            dist = distance_to_done(states, project.config.done_state)
+            done = project.config.done_state
             for item in self.db.items(p["id"]):
                 if item["claim"] is not None or item["stalled"] or item["id"] in self.running:
                     continue
                 if item["state"] not in states:
                     self.db.stall(item["id"], f"its state {item['state']!r} is no longer in the configuration")
                     continue
-                work = states[item["state"]].work()
-                if not work or work[0].action == "operator":
+                state = states[item["state"]]
+                if state.is_terminal or state.waits_for_operator:
                     continue
                 rest = item["rest_until"]
                 if (until_idle and rest > 0) or rest > now:
                     continue
                 if any(b["state"] != done for b in self.db.blockers(item["id"])):
                     continue
-                impact = item["impact_override"] or item["impact"] or UNRATED_IMPACT
+                impact = effective_impact(item) or UNRATED_IMPACT
                 key = (-impact, dist.get(item["state"], 99), item["created_at"], item["id"])
-                out.append((key, env, item))
+                out.append((key, project, item))
         out.sort(key=lambda c: c[0])
         return out
 
-    def first_servers(self, env: Env, state: str) -> list[str] | None:
+    def first_servers(self, project: ProjectContext, state: str) -> list[str] | None:
         """The model servers the state's first worker can use, or None if it starts with no worker."""
-        step = env.state(state).work()[0]
-        skill_name = step.skill or (step.with_.get("consequential") if step.action == "resolve" else None)
-        if not skill_name or skill_name not in env.skills:
+        step = project.state(state).work()[0]
+        skill_name = step.skill or REGISTRY[step.action or ""].first_skill(step.with_)
+        if not skill_name or skill_name not in project.skills:
             return None
-        skill = env.skills[skill_name]
-        settings = env.config.skills.get(skill.name)
-        model = (settings.model if settings else None) or skill.model or env.config.default_model
-        if model is None or model not in env.config.models:
-            return None
-        return env.config.models[model].servers
+        model = choose_model(project.config, project.skills[skill_name])
+        return model.model.servers if model else None
 
     def dispatch(self, until_idle: bool) -> int:
         n = 0
-        for _, env, item in self.candidates(until_idle):
-            servers = self.first_servers(env, item["state"])
+        for _, project, item in self.candidates(until_idle):
+            servers = self.first_servers(project, item["state"])
             lease = None
             if servers is not None:
                 lease = self.swarm.pool.try_acquire(servers)
@@ -164,7 +163,7 @@ class Orchestrator:
                 if lease:
                     self.swarm.pool.release(lease)
                 continue
-            transition = Transition(self.swarm, env, item["id"], token, lease)
+            transition = Transition(self.swarm, project, item["id"], token, lease)
             t = threading.Thread(target=self._run, args=(transition,), name=f"item-{item['id']}", daemon=True)
             self.running[item["id"]] = t
             t.start()

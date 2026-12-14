@@ -262,6 +262,10 @@ class Db:
     def children(self, item_id: int) -> list[sqlite3.Row]:
         return self.q("SELECT * FROM items WHERE parent_id=? ORDER BY id", (item_id,))
 
+    def dependents(self, item_id: int) -> list[int]:
+        """Items that this item blocks."""
+        return [r["item_id"] for r in self.q("SELECT item_id FROM blockers WHERE blocker_id=?", (item_id,))]
+
     def blockers(self, item_id: int) -> list[sqlite3.Row]:
         return self.q(
             "SELECT i.* FROM blockers b JOIN items i ON i.id=b.blocker_id WHERE b.item_id=? ORDER BY i.id", (item_id,)

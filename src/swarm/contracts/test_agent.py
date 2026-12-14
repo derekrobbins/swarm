@@ -64,8 +64,8 @@ def test_a_run_that_never_reports_is_a_failure(subject, tmp_path):
 
 def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
     agent = subject.make("hang")
-    box = {}
-    t = threading.Thread(target=lambda: box.update(out=agent.run(request(tmp_path, run_id="7", time_limit=60))))
+    outcome = {}
+    t = threading.Thread(target=lambda: outcome.update(out=agent.run(request(tmp_path, run_id="7", time_limit=60))))
     t.start()
     time.sleep(0.5)
     started = time.monotonic()
@@ -73,7 +73,7 @@ def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
     t.join(10)
     assert not t.is_alive(), "the worker was still running 10s after cancel"
     assert time.monotonic() - started < 10
-    assert box["out"]["ok"] is False
+    assert outcome["out"]["ok"] is False
 
 
 def test_the_module_ends_a_run_that_outlives_its_time_limit(subject, tmp_path):

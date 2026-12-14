@@ -34,17 +34,18 @@ from swarm.errors import ConfigError
 from swarm.modules.contracts import ABSTRACT_TOOLS
 from swarm.results import FieldSpec, build_schema, parse_fields
 
-WORKING_COPIES = ("none", "base", "item", "branch")
+Runner = Literal["agent", "model"]
+WorkingCopyKind = Literal["none", "base", "item", "branch"]
 
 
 class _Front(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    runner: Literal["agent", "model"]
+    runner: Runner
     model: str | None = None
     thinking: str | None = None
     tools: list[str] = Field(default_factory=list)
     time_limit: float = Field(default=600, gt=0)
-    working_copy: Literal["none", "base", "item", "branch"] | None = None
+    working_copy: WorkingCopyKind | None = None
     inputs: list[str] = Field(default_factory=list)
     result: dict[str, Any]
     description: str = ""
@@ -54,11 +55,11 @@ class _Front(BaseModel):
 class Skill:
     name: str
     path: Path
-    runner: str
+    runner: Runner
     instructions: str
     tools: list[str]
     time_limit: float
-    working_copy: str
+    working_copy: WorkingCopyKind
     inputs: list[str]
     fields: dict[str, FieldSpec]
     model: str | None = None
@@ -86,7 +87,7 @@ def parse_skill(path: Path) -> Skill:
         fm = _Front.model_validate(data)
     except (ValueError, yaml.YAMLError, ValidationError) as e:
         raise ConfigError(f"skill {path}: {e}") from e
-    working_copy = fm.working_copy or ("base" if fm.runner == "agent" else "none")
+    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runner == "agent" else "none")
     if fm.runner == "model":
         if fm.tools:
             raise ConfigError(f"skill {path}: a model skill is one call and cannot have tools")

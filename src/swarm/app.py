@@ -11,7 +11,9 @@ from typing import Any
 from swarm.bridge import ToolBridge
 from swarm.config import PROJECT_CONFIG_NAME, load_config, project_config_dir, raw_central
 from swarm.db import Db
-from swarm.engine import Env, route_item, validate_env
+from swarm.engine import validate_project
+from swarm.items import ItemContext, effective_impact, item_label
+from swarm.project import ProjectContext
 from swarm.errors import SwarmError
 from swarm.modules.contracts import CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, VERSION_CONTROL
 from swarm.modules.registry import ModuleLibrary, ProjectModules
@@ -77,23 +79,23 @@ class Swarm:
             raise SwarmError(f"no project named {name!r}")
         return row
 
-    def env(self, project_id: int) -> Env:
-        project = self.db.project(project_id)
-        assert project is not None
-        folder = Path(project["folder"])
+    def project(self, project_id: int) -> ProjectContext:
+        row = self.db.project(project_id)
+        assert row is not None
+        folder = Path(row["folder"])
         config = load_config(self.paths.config_file, folder)
         modules = ProjectModules(self.library, config)
         skills = load_skills([builtin_skills_dir(), self.paths.skills_dir, project_config_dir(folder) / "skills"])
-        return Env(
-            project=project, repo=self.db.repository(project_id), folder=folder, config=config,
+        return ProjectContext(
+            row=row, repo=self.db.repository(project_id), folder=folder, config=config,
             modules=modules, skills=skills, checks=modules.checks(),
         )
 
-    def checked_env(self, project_id: int) -> Env:
-        env = self.env(project_id)
-        env.modules.load_all()
-        validate_env(env)
-        return env
+    def checked_project(self, project_id: int) -> ProjectContext:
+        project = self.project(project_id)
+        project.modules.load_all()
+        validate_project(project)
+        return project
 
     def item_row(self, item_id: int) -> Any:
         item = self.db.item(item_id)
@@ -101,38 +103,38 @@ class Swarm:
             raise SwarmError(f"no item {item_id}")
         return item
 
-    def mirror(self, env: Env, item_id: int) -> None:
+    def mirror(self, project: ProjectContext, item_id: int) -> None:
         """Mirror an item outward. Mirroring is a convenience: a failure never affects the item."""
         item = self.db.item(item_id)
         if item is None:
             return
         data = {
-            "id": item["id"], "project": env.project["name"], "title": item["title"] or item["request"].splitlines()[0][:80],
-            "request": item["request"], "kind": item["kind"], "impact": item["impact_override"] or item["impact"],
+            "id": item["id"], "project": project.row["name"], "title": item_label(item),
+            "request": item["request"], "kind": item["kind"], "impact": effective_impact(item),
             "state": item["state"], "stalled": bool(item["stalled"]), "stalled_reason": item["stalled_reason"],
             "parent_id": item["parent_id"],
-            "finished": item["state"] in env.config.states and env.state(item["state"]).is_terminal,
+            "finished": item["state"] in project.config.states and project.state(item["state"]).is_terminal,
         }
         for module_type in (ISSUE_TRACKING, PROJECT_MANAGEMENT):
-            if not env.modules.has(module_type):
+            if not project.modules.has(module_type):
                 continue
             try:
-                module = env.modules.get(module_type)
+                module = project.modules.get(module_type)
                 ext = self.db.mirror_id(item_id, module_type)
                 if module_type == ISSUE_TRACKING:
-                    out = module.mirror_issue(env.repo_path, data, ext)
+                    out = module.mirror_issue(project.repo_path, data, ext)
                 else:
-                    out = module.mirror_card(env.repo_path, data, list(env.config.states), ext)
+                    out = module.mirror_card(project.repo_path, data, list(project.config.states), ext)
                 self.db.set_mirror_id(item_id, module_type, str(out["external_id"]))
             except Exception as e:
                 self.db.add_event(item_id, "mirror_failed", f"{module_type}: {type(e).__name__}: {e}")
 
     def _mirror_quietly(self, project_id: int, item_id: int) -> None:
         try:
-            env = self.env(project_id)
+            project = self.project(project_id)
         except Exception:
             return
-        self.mirror(env, item_id)
+        self.mirror(project, item_id)
 
     # Commands
 
@@ -194,12 +196,10 @@ class Swarm:
         item = self.item_row(q["item_id"])
         self.db.add_event(item["id"], "answered", f"question {question_id}")
         moved = None
-        env = self.env(item["project_id"])
-        work = env.state(item["state"]).work()
-        waiting_on_operator = any(s.action == "operator" for s in work)
-        if waiting_on_operator and not self.db.questions(item["id"], "open") and not item["claim"]:
-            moved = route_item(self, env, item["id"], item["state"], "the operator answered")
-            self.mirror(env, item["id"])
+        project = self.project(item["project_id"])
+        if project.state(item["state"]).waits_for_operator and not self.db.questions(item["id"], "open") and not item["claim"]:
+            moved = ItemContext(self.db, project, item["id"]).route(item["state"], "the operator answered")
+            self.mirror(project, item["id"])
         return {"item_id": item["id"], "moved_to": moved}
 
     def retry(self, item_id: int) -> None:
@@ -212,9 +212,9 @@ class Swarm:
 
     def reject(self, item_id: int) -> list[int]:
         item = self.item_row(item_id)
-        env = self.env(item["project_id"])
-        rejected_state = env.config.rejected_state
-        done_state = env.config.done_state
+        project = self.project(item["project_id"])
+        rejected_state = project.config.rejected_state
+        done_state = project.config.done_state
         affected = []
         stack = [item_id]
         while stack:
@@ -227,7 +227,7 @@ class Swarm:
             self.db.move(iid, row["state"], rejected_state, "rejected by the operator")
             self.db.set_item(iid, stalled=0, stalled_reason=None)
             affected.append(iid)
-            self.mirror(env, iid)
+            self.mirror(project, iid)
         return affected
 
     def set_impact(self, item_id: int, impact: int) -> None:
@@ -246,10 +246,8 @@ class Swarm:
         for p in projects:
             items = []
             try:
-                operator_states = {
-                    n for n, s in load_config(self.paths.config_file, Path(p["folder"])).states.items()
-                    if any(st.action == "operator" for st in s.work())
-                }
+                states = load_config(self.paths.config_file, Path(p["folder"])).states
+                operator_states = {n for n, s in states.items() if s.waits_for_operator}
             except SwarmError:
                 operator_states = set()
             for i in self.db.items(p["id"]):
@@ -263,8 +261,8 @@ class Swarm:
                             "dissent": [a for a in q["blind_answers"] if a["option"] != q["recommended"]],
                         })
                 items.append({
-                    "id": i["id"], "title": i["title"] or i["request"].splitlines()[0][:80], "kind": i["kind"],
-                    "impact": i["impact_override"] or i["impact"], "state": i["state"], "parent_id": i["parent_id"],
+                    "id": i["id"], "title": item_label(i), "kind": i["kind"],
+                    "impact": effective_impact(i), "state": i["state"], "parent_id": i["parent_id"],
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
                     "stalled_reason": i["stalled_reason"], "questions": waiting,
                 })

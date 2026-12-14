@@ -121,6 +121,11 @@ class StateDef(_Strict):
     def is_terminal(self) -> bool:
         return not self.work()
 
+    @property
+    def waits_for_operator(self) -> bool:
+        """Items here rest until the operator answers; the orchestrator never picks them up."""
+        return any(step.action == "operator" for step in self.work())
+
 
 class CommandDef(_Strict):
     state: str
@@ -227,8 +232,8 @@ def validate_config(config: Config) -> None:
     for t in REQUIRED_TYPES:
         if config.module_choice(t) is None:
             raise ConfigError(f"module type {t} is required but no module is configured for it")
-    for name, decl in config.models.items():
-        for server in decl.servers:
+    for name, model in config.models.items():
+        for server in model.servers:
             if server not in config.model_servers:
                 raise ConfigError(f"model {name!r} names unknown model server {server!r}")
     if config.default_model is not None and config.default_model not in config.models:
@@ -265,6 +270,8 @@ def validate_config(config: Config) -> None:
                 raise ConfigError(f"{where}: each step names exactly one skill or action")
             if step.action and step.action not in ACTIONS:
                 raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
+            if step.action == "operator" and len(steps) > 1:
+                raise ConfigError(f"{where}: the operator action must be the state's only step")
             validate_requirements(step.when, where=f"{where}, step {step.skill or step.action}")
         if s.children:
             for target in [s.children.state] + ([s.children.files_first.state] if s.children.files_first else []):

@@ -241,3 +241,9 @@ def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, setting
 def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
     h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"login": "gh"}}})
     assert "{env: NAME}" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_waiting_for_the_operator_must_be_a_states_only_step(h):
+    h.write_project_config({"verification": PASS, "states": {"human": {
+        "action": None, "steps": [{"skill": "record"}, {"action": "operator"}]}}})
+    assert "the operator action must be the state's only step" in h.cli("run", "--until-idle", expect=1)
