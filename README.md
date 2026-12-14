@@ -98,6 +98,20 @@ swarm history 7                        # why an item went where it did
 swarm retry 7 | swarm reject 7 | swarm impact 7 5
 ```
 
+`swarm run` prints what Swarm does as it happens: each worker run starting and ending, each
+move of an item from one state to another, each stall with its reason, and what you do from
+another terminal (`retry`, `answer`, `impact`). `swarm history <id>` shows the same for one
+item afterwards, with each worker's full log.
+
+```text
+14:02:07  myapp #1  classify started on desk with qwen (model, attempt 1)
+14:02:09  myapp #1  classify ok after 2.1s
+14:02:09  myapp #1  classify -> research (after classify)
+14:02:51  myapp #1  research failed after 42s: Pi exited with code 1: ...
+14:03:40  myapp #1  stalled: research failed 3 times; last error: Pi exited with code 1: ...
+14:05:12  myapp #1  retry: cleared by the operator
+```
+
 When a top-level item is finished, Swarm opens one pull request for its integration branch
 (or, without Code Hosting, leaves the branch `swarm/<item>` for you to merge). Once you
 merge it, Swarm marks the item done.
