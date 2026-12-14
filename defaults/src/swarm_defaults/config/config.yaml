@@ -15,7 +15,8 @@
 
 # The state machine: the kinds, facts, commands and states that say how items flow. It is a
 # file of its own, and its comments explain each of its constructs. The path may start from
-# {config_dir}, the directory holding this file, or be relative to that directory.
+# {config_dir}, the directory holding this file, or be relative to that directory. Central
+# only: a project changes the state machine in its own .swarm/machine.yaml.
 state_machine: "{config_dir}/machine.yaml"
 
 # Where `swarm new` makes each project's folder.

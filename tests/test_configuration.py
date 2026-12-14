@@ -40,8 +40,8 @@ CUSTOM_TRIAGE = textwrap.dedent("""\
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
     defaults = included_machine()
-    h.write_project_config({
-        "verification": PASS,
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({
         "kinds": ["inquiry", "chore"],
         "facts": {**{f: None for f in defaults["facts"]}, "kind": {"type": "kind"}, "title": {"type": "title"},
                   "reply": {"type": "text", "description": "The reply."}, "dropped": {"type": "boolean"}},
@@ -78,15 +78,14 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
 
 def _one_skill_machine(h, skill_text: str, **extra) -> None:
     defaults = included_machine()
-    h.write_project_config({
-        "verification": PASS,
+    h.write_project_config({"verification": PASS, **extra})
+    h.write_project_machine({
         "facts": {**{f: None for f in defaults["facts"]}, "reply": {"type": "text", "description": "The reply."}},
         "commands": {**{c: None for c in defaults["commands"]}, "ask": {"help": "ask", "create": {"state": "inbox"}}},
         "states": {**{s: None for s in defaults["states"]},
                    "inbox": {"skill": "triage", "reads": ["request"], "writes": ["reply"], "next": ["done"],
                              "requires": [{"no_fact": "reply"}]},
                    "done": {"requires": [{"has_fact": "reply"}]}},
-        **extra,
     })
     h.write_skill(h.project_folder() / ".swarm" / "skills", "triage", skill_text)
 
@@ -115,7 +114,7 @@ def test_version_control_is_required_by_every_machine(h):
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
     strict = (INCLUDED.config / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
-    h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
+    h.write_project_machine({"states": {"review": {"skill": "strict-review"}}})
     h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
     item = h.propose()
     h.run()
@@ -124,12 +123,34 @@ def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine
     assert "You strictly review" in _calls(h, "strict-review")[0]["instructions"]
 
 
+def test_a_projects_configuration_may_not_hold_the_state_machine(h):
+    project = h.project_folder() / ".swarm"
+    said = f"{project / 'config.yaml'}: states belong in the project's state machine, {project / 'machine.yaml'}"
+    h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill"]}}})
+    assert said in h.cli("run", "--until-idle", expect=1)
+    h.write_project_config({"verification": PASS, "platforms": {sys.platform: {"states": {"expand": {"next": ["grill"]}}}}})
+    assert said in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_project_may_not_choose_its_own_state_machine(h):
+    h.write_project_config({"verification": PASS, "state_machine": "{project}/m.yaml"})
+    assert "state_machine may only be set in the central configuration" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_projects_machine_file_holds_only_the_machine(h):
+    machine = h.project_folder() / ".swarm" / "machine.yaml"
+    h.write_project_machine({"verification": PASS})
+    assert (f"{machine}: verification belong in the configuration, not the state machine, which holds only "
+            "kinds, facts, commands, states and platforms") in h.cli("run", "--until-idle", expect=1)
+
+
 def test_a_configuration_change_takes_effect_when_saved_without_merging_anything(h):
     h.script.write(LEAF)
     first = h.propose("first")
     h.run()
     assert h.path(first)[-1] == "merge"
-    h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill"]}, "grill": {"requires": [{"has_fact": "description"}]}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"expand": {"next": ["grill"]}, "grill": {"requires": [{"has_fact": "description"}]}}})
     second = h.propose("second")
     h.run()
     assert "grill-arch" not in h.path(second)
@@ -172,7 +193,8 @@ def test_a_steps_models_outrank_the_skills_setting_which_outranks_the_default_mo
         skills={"classify": {"model": "small", "thinking": "medium"}, "expand": {"model": "small", "thinking": "off"}},
     )
     # The one-step shorthand carries a state's models (one name is a list of one) and thinking.
-    h.write_project_config({"verification": PASS, "states": {"classify": {"models": "tiny", "thinking": "low"}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"models": "tiny", "thinking": "low"}}})
     h.script.write(LEAF)
     item = h.propose()
     h.run()
@@ -183,7 +205,8 @@ def test_a_steps_models_outrank_the_skills_setting_which_outranks_the_default_mo
 
 
 def test_a_step_naming_an_undeclared_model_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"expand": {"steps": [
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"expand": {"steps": [
         {"skill": "expand", "reads": ["request"], "writes": ["description", "research_requests"], "models": ["m", "huge"]},
     ]}}})
     out = h.cli("propose", "app", "x", expect=1)
@@ -341,14 +364,16 @@ def test_a_module_secret_must_name_its_source(h, tmp_path):
 
 def test_an_invalid_requirement_is_refused_before_anything_runs(h):
     h.propose()
-    h.write_project_config({"verification": PASS, "states": {"expand": {"requires": ["is_shiny"]}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"expand": {"requires": ["is_shiny"]}}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "unknown check 'is_shiny'" in out
     assert h.items()[0]["state"] == "classify"  # status still works; nothing ran
 
 
 def test_a_state_naming_a_missing_skill_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"grill": {"skill": "nonexistent"}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"grill": {"skill": "nonexistent"}}})
     assert "uses skill 'nonexistent', which does not exist" in h.cli("run", "--until-idle", expect=1)
 
 
@@ -398,7 +423,8 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
         Label the item.
         """)
     h.write_skill(h.project_folder() / ".swarm" / "skills", "label", skill)
-    h.write_project_config({"verification": PASS, "facts": {"labels": {"type": "text_list"}}, "states": {
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"facts": {"labels": {"type": "text_list"}}, "states": {
         "classify": {"skill": "label", "reads": ["request"], "writes": ["labels"], "next": ["urgent", "rejected"]},
         "urgent": {"requires": [{"tickets.has_label": "urgent"}]},
     }})
@@ -449,14 +475,17 @@ def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
 
 
 def test_every_fact_a_step_writes_or_reads_is_defined_once_in_the_facts_table(h):
-    h.write_project_config({"verification": PASS, "states": {"grill": {"writes": ["questions", "sketch"]}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"grill": {"writes": ["questions", "sketch"]}}})
     assert "names fact 'sketch', which is not in the facts table" in h.cli("propose", "app", "x", expect=1)
-    h.write_project_config({"verification": PASS, "states": {"grill": {"reads": ["request", "mood"]}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"grill": {"reads": ["request", "mood"]}}})
     assert "reads 'mood', which is neither an item property nor in the facts table" in h.cli("propose", "app", "x", expect=1)
 
 
 def test_a_fact_definition_changes_what_every_worker_writing_it_is_asked_for(h):
-    h.write_project_config({"verification": PASS, "facts": {"title": {"type": "title", "description": "Under 30 characters."}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"facts": {"title": {"type": "title", "description": "Under 30 characters."}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
@@ -503,7 +532,8 @@ def test_history_names_the_harness_that_ran_each_worker(h):
 
 
 def test_a_steps_options_reach_the_harness(h):
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"agent": "scout"}}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
@@ -513,7 +543,8 @@ def test_a_steps_options_reach_the_harness(h):
 
 def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
     h.write_machine(states={"classify": {"options": {"agent": "scout"}}})
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": None}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"agent": None}}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
@@ -522,7 +553,8 @@ def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
 
 def test_a_project_drops_every_option_of_a_state_with_null(h):
     h.write_machine(states={"classify": {"options": {"agent": "scout"}}})
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": None}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": None}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
@@ -530,20 +562,23 @@ def test_a_project_drops_every_option_of_a_state_with_null(h):
 
 
 def test_an_option_the_harness_does_not_declare_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"colour": "red"}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"colour": "red"}}}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "state 'classify'" in out and "colour" in out
 
 
 def test_an_option_of_the_wrong_type_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": 3}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"agent": 3}}}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "state 'classify'" in out and "'agent' must be string" in out
 
 
 def test_the_harness_refuses_options_it_cannot_honour_before_anything_runs(h):
     h.write_central(profiles={"fake-harness": {"default": {"agents": ["scout"]}}})
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "ghost"}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"agent": "ghost"}}}})
     h.script.write(LEAF)
     h.propose()
     out = h.cli("run", "--until-idle", expect=1)
@@ -562,14 +597,16 @@ def test_a_harness_whose_check_of_the_options_fails_is_refused_by_name(h, tmp_pa
                       def create(settings): return M(settings)
                       """))
     h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"harness": {"module": "brittle-harness"}})
-    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {"options": {"agent": "scout"}}}})
     out = h.cli("run", "--until-idle", expect=1)
     assert "state 'classify': module 'brittle-harness' failed checking options: the agents directory is unreadable" in out
     assert "Traceback" not in out
 
 
 def test_an_action_step_with_options_is_refused(h):
-    h.write_project_config({"verification": PASS, "states": {"classify": {
+    h.write_project_config({"verification": PASS})
+    h.write_project_machine({"states": {"classify": {
         "skill": None, "reads": [], "writes": [], "action": "note", "with": {"text": "x"}, "options": {"agent": "scout"},
     }}})
     out = h.cli("run", "--until-idle", expect=1)

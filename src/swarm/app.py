@@ -29,9 +29,10 @@ from swarm.working_copies import remove_working_copies_under, repository_working
 
 PROJECT_CONFIG_TEMPLATE = """\
 # Project configuration for Swarm. Keys here override the central configuration key by
-# key; the state machine merges per state and lists are replaced whole. Only the
-# operator edits this directory: workers can neither change it nor have changes to it
-# accepted.
+# key; mappings merge and lists are replaced whole. Changes to the state machine go in
+# machine.yaml beside this file, which merges over the central state machine state by
+# state. Only the operator edits this directory: workers can neither change it nor have
+# changes to it accepted.
 #
 # verification: the command that proves a change works, run by Swarm in the working copy.
 # verification: uv run pytest

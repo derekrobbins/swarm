@@ -126,6 +126,10 @@ class Driver:
         path = self.project_folder(name) / ".swarm" / "config.yaml"
         path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
+    def write_project_machine(self, machine: dict[str, Any], name: str = "app") -> None:
+        path = self.project_folder(name) / ".swarm" / "machine.yaml"
+        path.write_text(yaml.safe_dump(machine), encoding="utf-8")
+
     def write_skill(self, where: Path, name: str, text: str) -> None:
         where.mkdir(parents=True, exist_ok=True)
         (where / f"{name}.md").write_text(text, encoding="utf-8")

@@ -99,8 +99,9 @@ variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, the def
 configuration runs harness workers inside bubblewrap; if a Sandbox is configured but missing,
 `swarm run` refuses to start.
 
-Each project has `.swarm/config.yaml`, which overrides the central file key by key. At the
-least, set the command that proves a change works:
+Each project has `.swarm/config.yaml`, which overrides the central file key by key, and may
+have `.swarm/machine.yaml`, which changes the state machine for that project state by state.
+At the least, set the command that proves a change works:
 
 ```yaml
 verification: uv run pytest
@@ -249,8 +250,8 @@ what the configured harness's manifest declares a step may choose: Pi's is `agen
 without one the worker has only the skill's instructions. Swarm checks the options against
 the manifest, and the harness checks them (Pi: that each named agent and its subagents
 exist and are well formed) when a project is checked, before any worker runs. Options are
-given to the harness as written. A project's `.swarm/config.yaml` unsets an option the
-central configuration gives a state with `null` (`options: {agent: null}`), or all of them
+given to the harness as written. A project's `.swarm/machine.yaml` unsets an option the
+central state machine gives a state with `null` (`options: {agent: null}`), or all of them
 with `options: null`.
 
 ### The copy is the whole configuration
@@ -262,7 +263,9 @@ that is in the wrong file is refused. Until it exists, every command except `swa
 and `swarm module-test` refuses to run. A configuration file may also say what differs on
 one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
 over the same file's top-level settings, so change a setting it sets there. A project's
-`.swarm/config.yaml` still merges over the whole central file.
+`.swarm/config.yaml` still merges over the whole central file, and its `.swarm/machine.yaml`
+over the whole central state machine. A project cannot choose a state machine of its own,
+and its `.swarm/config.yaml` may not hold the state machine's keys.
 
 ### Upgrading from an earlier swarm
 
@@ -373,8 +376,9 @@ After fixing either, restart `swarm run` and clear the stall with `swarm retry <
 
 ## Configuration reference
 
-Everything a configuration may say. The central file may set every key; a project's
-`.swarm/config.yaml` may set all but those marked central only. A test checks these
+Everything a configuration may say. The central file may set every top-level key; a
+project's `.swarm/config.yaml` may set all but those marked central only. The state machine
+keys go in the state machine's file, and a project's in its `.swarm/machine.yaml`. A test checks these
 tables against what Swarm accepts.
 
 ### Top-level keys

@@ -32,8 +32,9 @@ from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
+PROJECT_MACHINE_NAME = "machine.yaml"
 PACKAGE_PREFIX = "package:"
-CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
+CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models", "state_machine")
 # The state machine: the keys its own file holds, and the only ones it may.
 MACHINE_KEYS = ("kinds", "facts", "commands", "states")
 
@@ -408,11 +409,18 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
     raw = {**raw, **machine}
     if project_folder is not None:
         project_file = project_config_dir(project_folder) / PROJECT_CONFIG_NAME
+        project_machine_file = project_config_dir(project_folder) / PROJECT_MACHINE_NAME
         project = _layer(project_file)
         bad = [k for k in CENTRAL_ONLY_KEYS if k in project]
         if bad:
             raise ConfigError(f"{project_file}: {', '.join(bad)} may only be set in the central configuration")
+        held = _held(project)
+        if held:
+            raise ConfigError(f"{project_file}: {', '.join(held)} belong in the project's state machine, "
+                              f"{project_machine_file}")
         raw = deep_merge(raw, project)
+        if project_machine_file.is_file():
+            raw = deep_merge(raw, _machine_layer(project_machine_file))
     # A state, fact or command set to null is removed, so a configuration can replace the machine.
     for key in ("states", "facts", "commands"):
         if isinstance(raw.get(key), dict):

@@ -2,6 +2,8 @@
 # commands the operator uses on them and the states items rest in. The central configuration
 # names this file with `state_machine:`; `swarm init` copies it beside config.yaml, and the
 # copy is yours to edit. A setting left out of it is an error, not a value Swarm supplies.
+# A project's .swarm/machine.yaml changes it for that project: mappings merge, so it merges
+# state by state, and lists are replaced whole.
 #
 # Nothing below is built into Swarm's code: the states, their order, the kinds and the
 # commands' entry states are all ordinary configuration that can be changed or replaced.

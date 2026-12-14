@@ -135,8 +135,8 @@ def test_an_answer_matching_no_option_counts_as_dissent(h):
 
 
 def test_more_blind_answers_are_more_states_and_every_one_must_agree(h):
-    h.write_project_config({
-        "verification": "true",
+    h.write_project_config({"verification": "true"})
+    h.write_project_machine({
         "facts": {
             "blind_answer_2": {"type": "text", "description": "Your answer."},
             "matched_2": {"type": "option", "choices": "options"},
