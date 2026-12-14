@@ -27,16 +27,9 @@ configuration also needs the software its modules drive, installed on the machin
 - **bubblewrap** (`bwrap`), on Linux only, to confine agent workers.
 - For the optional GitHub module, a token from an environment variable or the `gh` login.
 
-On Linux the sandbox hides your home directory from agent workers. If Node or Pi are
-installed under it (nvm, a per-user npm prefix), name those directories so workers can see
-them read-only, or a worker fails with `bwrap: execvp pi: No such file or directory`:
-
-```yaml
-profiles:
-  bubblewrap:
-    default:
-      expose: [~/.nvm]
-```
+On Linux the sandbox hides your home directory from agent workers, and Node and Pi are
+usually installed under it. See [Programs under your home directory](#programs-under-your-home-directory)
+before the first run.
 
 Any of these can be swapped for another module of the same module type; see
 [Modules](#modules).
@@ -173,6 +166,59 @@ Check a module with:
 ```sh
 swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides
 ```
+
+## Programs under your home directory
+
+On Linux, agent workers run inside bubblewrap with your home directory replaced by an empty
+one, so a worker cannot read your files or credentials. Programs installed under your home
+disappear with it, and Node (through nvm) and Pi (through its installer) usually are. Two
+things must then be true for a worker to start.
+
+**The sandbox shows the directories the programs live in.** Find where they really are:
+
+```sh
+readlink -f "$(which pi)" "$(which node)"
+# /home/you/.pi/agent/bin/pi
+# /home/you/.nvm/versions/node/v26.15.0/bin/node
+```
+
+and name each directory under your home in the central configuration. Workers see them
+read-only:
+
+```yaml
+profiles:
+  bubblewrap:
+    default:
+      expose: [~/.pi, ~/.nvm]
+```
+
+**`swarm run` is started with those programs on its `PATH`.** Workers get the `PATH` of the
+process that runs `swarm run`, not the one in your shell's startup files. nvm only adds
+Node to the `PATH` of interactive shells, so a service, a cron job, or a shell opened before
+Node was installed does not have it. Check in the shell that starts Swarm, or set `PATH` in
+the service's definition:
+
+```sh
+which pi node && swarm run
+```
+
+To see what a worker will see without running one, start a shell confined the same way,
+from the shell that starts Swarm. It should print both paths and Pi's version:
+
+```sh
+bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" \
+      --ro-bind ~/.pi ~/.pi --ro-bind ~/.nvm ~/.nvm \
+      -- sh -c 'command -v pi node && pi --version'
+```
+
+What each failure looks like in `swarm status`:
+
+| The stall says | What is wrong |
+| --- | --- |
+| `bwrap: execvp pi: No such file or directory` | Pi is not installed, not on the `PATH` of `swarm run`, or under a home directory that is not exposed. |
+| `/usr/bin/env: 'node': No such file or directory` | Pi started but cannot find Node: Node is not on the `PATH` of `swarm run`, or its directory is not exposed. |
+
+After fixing either, restart `swarm run` and clear the stall with `swarm retry <id>`.
 
 ## Develop
 
