@@ -200,7 +200,7 @@ def _print_command(r: dict[str, Any]) -> None:
     if "created" in r:
         print(f"Created item {r['created']}")
     elif "set" in r:
-        print(f"Set {r['set']} on item #{r['item']}.")
+        print(f"Set {r['set']} on item {r['item']}.")
     elif r["moved"]:
         print(f"Moved {', '.join(r['moved'])} to {r['state']}.")
     else:

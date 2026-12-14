@@ -153,7 +153,7 @@ def test_rework_makes_one_child_per_conflict_after_the_steering_document_and_sen
     constraint = _constraint(h, main_code_conflicts=["Convert a.py to UTC", "Convert b.py to UTC"],
                              inflight_code_conflicts=[feature])
     h.run()
-    assert "Set rework_existing on item" in h.cli("rework", h.ref(constraint), "yes")
+    assert f"Set rework_existing on item app#{constraint}.\n" == h.cli("rework", h.ref(constraint), "yes")
     h.run()
 
     assert h.path(constraint)[2:6] == ["conflicts", "ask-rework", "send-back", "grill-arch"]

@@ -121,7 +121,7 @@ class Swarm:
         """The item `ref` names: `<project>#<number>`, or `<number>` or `#<number>` for an item
         of the project whose folder `cwd` (by default the current directory) is in."""
         name, _, number = ref.rpartition("#")
-        if not re.fullmatch(r"[0-9]+", number) or int(number) < 1:
+        if not re.fullmatch(r"[0-9]{1,18}", number) or int(number) < 1:  # 18 digits fit in SQLite's integer
             raise SwarmError(f"{ref!r} is not an item; name it as <project>#<number>")
         project = self.project_row(name) if name else self._project_at(cwd or Path.cwd())
         if project is None:

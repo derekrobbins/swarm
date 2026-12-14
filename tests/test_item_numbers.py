@@ -89,7 +89,7 @@ def test_a_bare_number_outside_every_project_folder_says_how_to_name_the_item(h,
     assert "name the item as <project>#<number>; '1' only names" in h.cli("history", "1", expect=1)
 
 
-@pytest.mark.parametrize("ref", ["a#", "a#x", "a#0", "a#-1", "#"])
+@pytest.mark.parametrize("ref", ["a#", "a#x", "a#0", "a#-1", "#", "a#99999999999999999999999"])
 def test_a_malformed_reference_is_refused(h, ref):
     h.new("a")
     assert f"{ref!r} is not an item" in h.cli("history", ref, expect=1)
