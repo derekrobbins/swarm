@@ -9,6 +9,38 @@ against its source, and nothing reaches your main branch without you.
 The vocabulary is defined in [GLOSSARY.md](GLOSSARY.md); the decisions that are hard to
 reverse are in [docs/adr/](docs/adr/).
 
+## Prerequisites
+
+Swarm itself needs Python 3.13 or newer and [uv](https://docs.astral.sh/uv/). The default
+configuration also needs the software its modules drive, installed on the machine that runs
+`swarm run`:
+
+- **git**, for Version Control.
+- **Pi**, for agent workers, which in turn needs **Node.js 22.19 or newer**. Install Node
+  first, then Pi as [its own instructions](https://github.com/earendil-works/pi) say, for
+  example `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`. Check with
+  `node --version` and `pi --version`.
+- **A model server** that speaks the OpenAI API and supports native tool calling, which Pi
+  relies on.
+- **SearXNG**, for web search, with JSON output enabled (`search: {formats: [html, json]}`
+  in its settings; it is off by default).
+- **bubblewrap** (`bwrap`), on Linux only, to confine agent workers.
+- For the optional GitHub module, a token from an environment variable or the `gh` login.
+
+On Linux the sandbox hides your home directory from agent workers. If Node or Pi are
+installed under it (nvm, a per-user npm prefix), name those directories so workers can see
+them read-only, or a worker fails with `bwrap: execvp pi: No such file or directory`:
+
+```yaml
+profiles:
+  bubblewrap:
+    default:
+      expose: [~/.nvm]
+```
+
+Any of these can be swapped for another module of the same module type; see
+[Modules](#modules).
+
 ## Install
 
 ```sh
