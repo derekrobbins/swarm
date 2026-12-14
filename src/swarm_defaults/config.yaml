@@ -439,4 +439,4 @@ states:
 platforms:
   linux:
     modules:
-      sandbox: {module: bubblewrap}   # agent workers run confined wherever a Sandbox exists
+      sandbox: {module: bubblewrap}   # harness workers run confined wherever a Sandbox exists

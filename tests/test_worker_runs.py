@@ -226,7 +226,7 @@ def _call_bridge(bridge: dict[str, Any], name: str, args: dict[str, Any]) -> tup
         return e.code, json.loads(e.read())
 
 
-def test_an_agent_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
+def test_a_harness_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
     seen: dict[str, Any] = {}
 
     def look(request):

@@ -22,13 +22,13 @@ class FakeAgent:
         ctx = request.get("context") or {}
         self.script.record_call(request)
         response = self.script.next(ctx.get("skill", ""), ctx.get("item_number"))
-        log = f"fake agent ran {ctx.get('skill')}"
+        log = f"fake harness ran {ctx.get('skill')}"
         if "delay" in response:
             time.sleep(float(response["delay"]))
         if "raise" in response:
             raise RuntimeError(response["raise"])
         if "hang" in response:
-            # A well-behaved agent ends its own run at the time limit; "stubborn" ignores it,
+            # A well-behaved harness ends its own run at the time limit; "stubborn" ignores it,
             # so Swarm has to end the worker itself.
             limit = float(response["hang"]) if response.get("stubborn") else float(request.get("time_limit") or response["hang"])
             deadline = time.monotonic() + min(float(response["hang"]), limit)

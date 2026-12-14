@@ -51,13 +51,13 @@ class ProjectContext:
 
     def sandbox(self) -> Sandbox | None:
         """The configured Sandbox module, or None if none is configured. Raises if it is configured
-        but cannot run here: agent workers never fall back to running unconfined."""
+        but cannot run here: harness workers never fall back to running unconfined."""
         sandbox = self.modules.get(SANDBOX)
         if sandbox is not None and not sandbox.available():
             choice = self.config.modules.get(SANDBOX)
             name = choice.module if choice else SANDBOX
             raise ConfigError(f"the Sandbox module {name!r} is not available here; install what it needs, "
-                              "or set `modules: {sandbox: null}` to run agent workers unconfined")
+                              "or set `modules: {sandbox: null}` to run harness workers unconfined")
         return sandbox
 
     def sandbox_prefix(self, working_copy: Path, writable: list[str], readable: list[str]) -> list[str]:

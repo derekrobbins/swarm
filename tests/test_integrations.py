@@ -81,7 +81,7 @@ def test_swarm_behaves_identically_when_mirroring_fails(h):
     assert any(e["type"] == "mirror_failed" for e in h.history(item)["events"])
 
 
-def test_agent_workers_are_started_inside_the_sandbox_with_project_configuration_read_only(h):
+def test_harness_workers_are_started_inside_the_sandbox_with_project_configuration_read_only(h):
     h.write_central(modules={"sandbox": {"module": "fake-sandbox"}})
     folder = h.new(verification=PASS)
     h.script.write(LEAF)

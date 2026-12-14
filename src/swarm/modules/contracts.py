@@ -174,7 +174,7 @@ class Outcome(TypedDict):
 
 class Harness(Protocol):
     def run(self, request: HarnessRequest) -> Outcome:
-        """Run one worker as an agent session and return how it ended.
+        """Run one worker as an harness session and return how it ended.
 
         The worker's process starts in `working_copy`, behind `command_prefix`, with exactly
         `environment` plus whatever the module itself adds; never with the orchestrator's

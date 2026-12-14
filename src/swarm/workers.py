@@ -207,14 +207,14 @@ class Workers:
         if skill.runs_on == "model":
             return _call_with_time_limit(project.modules.get(MODEL).call, request, job.model.time_limit, grace, None)
         assert wc is not None
-        agent = project.modules.get(HARNESS)
+        harness = project.modules.get(HARNESS)
         scratch = self.shared.paths.run_dir(run_id)
         scratch.mkdir(parents=True, exist_ok=True)
         bridged, handler = self._bridged_tools(skill, run_id)
         bridge = self.shared.bridge if bridged else None
         token = bridge.grant({t["name"] for t in bridged}, handler) if bridge else None
         module_tools = project.modules.tools()
-        agent_request: HarnessRequest = {
+        harness_request: HarnessRequest = {
             **request,
             "tools": [t for t in skill.tools if t != SEARCH_WEB and t not in module_tools],  # those the Harness module provides itself
             "bridged_tools": bridged,
@@ -225,7 +225,7 @@ class Workers:
             "environment": worker_environment(config.worker_environment),
         }
         try:
-            return _call_with_time_limit(agent.run, agent_request, job.model.time_limit, grace, agent.cancel)
+            return _call_with_time_limit(harness.run, harness_request, job.model.time_limit, grace, harness.cancel)
         finally:
             if bridge and token:
                 bridge.revoke(token)

@@ -4,7 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
-from swarm.testing.requests import agent_request
+from swarm.testing.requests import harness_request
 from swarm.testing.siblings import load_sibling
 
 HERE = Path(__file__).resolve().parent
@@ -13,7 +13,7 @@ stand_in = load_sibling(__file__, "contract").stand_in
 def _run(tmp_path, stream_name, **changes):
     stream = tmp_path / f"{stream_name}.jsonl"
     shutil.copy(HERE / "streams" / f"{stream_name}.jsonl", stream)
-    req = agent_request(tmp_path, **{
+    req = harness_request(tmp_path, **{
         "time_limit": 20, "server": {"url": "http://gpu:8080/v1", "api_key": "sekrit-key"},
         "model": {"id": "qwen4", "context_window": 32768, "thinking": "low"}, **changes})
     out = stand_in(stream).run(req)

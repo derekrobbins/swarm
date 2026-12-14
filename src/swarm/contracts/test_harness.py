@@ -20,7 +20,7 @@ from swarm.bridge import ToolBridge
 from swarm.environment import worker_environment
 from swarm.modules.contracts import BridgedTool
 from swarm.testing import probe
-from swarm.testing.requests import agent_request as request
+from swarm.testing.requests import harness_request as request
 
 MODULE_TYPE = "harness"
 

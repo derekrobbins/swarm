@@ -33,7 +33,7 @@ def model_request(url: str = "http://127.0.0.1:9/v1", **changes: Any) -> ModelRe
     return {**request, **changes}  # type: ignore[typeddict-item]
 
 
-def agent_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
+def harness_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
     """A Harness request asking for {"answer": ...}, in a working copy under tmp_path whose
     README.md holds the answer."""
     wc = tmp_path / "wc"

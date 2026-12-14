@@ -14,7 +14,7 @@ import pytest
 
 from swarm.modules.loader import load_module
 from swarm.testing.http import RecordedServer, Response
-from swarm.testing.requests import agent_request
+from swarm.testing.requests import harness_request
 
 MODULE_DIR = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(shutil.which("pi") is None or sys.platform == "win32", reason="Pi is not installed")
@@ -36,7 +36,7 @@ def _tool_call_stream(name, args):
 
 
 def _request(tmp_path, url):
-    return agent_request(tmp_path, instructions="Report the answer.", inputs="What is the answer?", time_limit=60,
+    return harness_request(tmp_path, instructions="Report the answer.", inputs="What is the answer?", time_limit=60,
                          server={"url": url, "api_key": None},  # a local model server usually needs no key
                          model={"id": "stand-in", "context_window": 16384, "thinking": None})
 

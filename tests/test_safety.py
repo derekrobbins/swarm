@@ -17,16 +17,16 @@ def h(tmp_path, monkeypatch) -> Driver:
     return Driver(tmp_path, monkeypatch)
 
 
-def _agent_call(h: Driver, skill: str) -> dict:
+def _harness_call(h: Driver, skill: str) -> dict:
     return next(c for c in h.script.calls() if c["context"]["skill"] == skill)
 
 
-def test_agent_workers_get_only_an_allow_listed_environment(h):
+def test_harness_workers_get_only_an_allow_listed_environment(h):
     h.new(verification=LEAKS)
     h.script.write(LEAF)
     h.propose()
     h.run()
-    environment = _agent_call(h, "code")["environment"]
+    environment = _harness_call(h, "code")["environment"]
     assert "OPERATOR_TOKEN" not in environment
     assert "PATH" in environment
 
@@ -45,7 +45,7 @@ def test_the_operator_can_pass_named_variables_through_to_workers(h, monkeypatch
     h.script.write(LEAF)
     h.propose()
     h.run()
-    environment = _agent_call(h, "code")["environment"]
+    environment = _harness_call(h, "code")["environment"]
     assert environment["NODE_OPTIONS"] == "--max-old-space-size=4096"
     assert "OPERATOR_TOKEN" not in environment
 
@@ -67,6 +67,6 @@ def test_the_projects_own_repository_is_read_only_inside_the_sandbox(h):
     h.script.write(LEAF)
     h.propose()
     h.run()
-    prefix = _agent_call(h, "code")["command_prefix"]
+    prefix = _harness_call(h, "code")["command_prefix"]
     assert f"--ro={folder}" in prefix
     assert f"--write={folder}" not in prefix

@@ -107,7 +107,7 @@ def test_what_a_later_configuration_says_outranks_an_earlier_ones_platform_setti
     assert load_config(central).module_choice("sandbox") is None
 
 
-def test_by_default_agent_workers_are_confined_on_linux_and_nowhere_else(tmp_path, monkeypatch):
+def test_by_default_harness_workers_are_confined_on_linux_and_nowhere_else(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     choice = load_config(tmp_path / "config.yaml").module_choice("sandbox")
     assert choice is not None and choice.module == "bubblewrap"
