@@ -17,7 +17,7 @@ from swarm.config import (
 from swarm.db import Db
 from swarm.engine import validate_project
 from swarm.facts import fact_type
-from swarm.items import Lifecycle, effective_impact, item_label
+from swarm.items import Lifecycle, effective_impact, item_label, item_ref
 from swarm.project import ProjectContext
 from swarm.errors import SwarmError
 from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL, VersionControl
@@ -112,11 +112,39 @@ class Swarm:
         validate_project(project)
         return project
 
-    def item_row(self, item_id: int) -> Any:
+    def _row(self, item_id: int) -> Any:
         item = self.db.item(item_id)
-        if item is None:
-            raise SwarmError(f"no item {item_id}")
+        assert item is not None
         return item
+
+    def item_row(self, ref: str, cwd: Path | None = None) -> Any:
+        """The item `ref` names: `<project>#<number>`, or `<number>` or `#<number>` for an item
+        of the project whose folder `cwd` (by default the current directory) is in."""
+        name, _, number = ref.rpartition("#")
+        if not re.fullmatch(r"[0-9]{1,18}", number) or int(number) < 1:  # 18 digits fit in SQLite's integer
+            raise SwarmError(f"{ref!r} is not an item; name it as <project>#<number>")
+        project = self.project_row(name) if name else self._project_at(cwd or Path.cwd())
+        if project is None:
+            raise SwarmError(f"name the item as <project>#<number>; {ref!r} only names an item inside a project's folder")
+        item = self.db.item_by_number(project["id"], int(number))
+        if item is None:
+            raise SwarmError(f"no item {item_ref(project['name'], int(number))}")
+        return item
+
+    def _project_at(self, cwd: Path) -> Any:
+        """The registered project whose folder is cwd or holds it, the innermost if several do."""
+        here = cwd.resolve()
+        found = [p for p in self.db.projects() if (folder := Path(p["folder"]).resolve()) == here or folder in here.parents]
+        return max(found, key=lambda p: len(Path(p["folder"]).resolve().parts), default=None)
+
+    def ref(self, item: Any) -> str:
+        """How the operator names this item row."""
+        return item_ref(self._row_project_name(item), item["number"])
+
+    def _row_project_name(self, item: Any) -> str:
+        project = self.db.project(item["project_id"])
+        assert project is not None
+        return project["name"]
 
     def lifecycle(self, project_id: int) -> Lifecycle:
         """The item lifecycle for a project. A configuration that cannot be read must not
@@ -132,6 +160,8 @@ class Swarm:
     def new_project(self, name: str) -> dict[str, Any]:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
             raise SwarmError("a project name may use letters, digits, '.', '_' and '-'")
+        if name.isdigit():
+            raise SwarmError("a project name may not be only digits")
         if self.db.project(name) is not None:
             raise SwarmError(f"a project named {name!r} is already registered")
         config = load_config(self.paths.config_file)
@@ -178,43 +208,44 @@ class Swarm:
     def command(self, name: str, target: str, text: str | None = None, option: int | None = None) -> dict[str, Any]:
         """Run a command the project's configuration defines: `create` takes a project and
         text; `set` and `move` take an item."""
-        if self.db.project(target) is not None or not target.lstrip("#").isdigit():
+        if "#" not in target and not re.fullmatch(r"[0-9]+", target):
             row = self.project_row(target)
             config = load_config(self.paths.config_file, Path(row["folder"]))
             c = _configured(config.commands, name, row["name"])
             if not isinstance(c.effect, CreateEffect):
                 raise SwarmError(f"the {name!r} command acts on an item; name an item number")
             return {"created": self._create(c.effect, row, text)}
-        item = self.item_row(int(target.lstrip("#")))
+        item = self.item_row(target)
         project = self.project(item["project_id"])
         effect = _configured(project.config.commands, name, project.row["name"]).effect
         if isinstance(effect, SetEffect):
             self._set(name, effect, project, item, text, option)
-            return {"set": effect.fact, "item": item["id"]}
+            return {"set": effect.fact, "item": self.ref(item)}
         if isinstance(effect, MoveEffect):
             return {"moved": self._move(name, effect, project, item), "state": effect.state}
         raise SwarmError(f"the {name!r} command creates items in a project; name a project, not an item")
 
-    def _create(self, effect: CreateEffect, row: Any, text: str | None) -> int:
+    def _create(self, effect: CreateEffect, row: Any, text: str | None) -> str:
         if not text or not text.strip():
             raise SwarmError("say what the item is")
-        return self.lifecycle(row["id"]).create(row["id"], text.strip(), effect.state, kind=effect.kind)
+        item_id = self.lifecycle(row["id"]).create(row["id"], text.strip(), effect.state, kind=effect.kind)
+        return item_ref(row["name"], self._row(item_id)["number"])
 
     def _set(self, name: str, effect: SetEffect, project: ProjectContext, item: Any, text: str | None, option: int | None) -> None:
         if item["state"] not in effect.states:
-            raise SwarmError(f"item {item['id']} is in {item['state']!r}, not waiting for {name!r}")
+            raise SwarmError(f"item {self.ref(item)} is in {item['state']!r}, not waiting for {name!r}")
         choices = self.db.facts(item["id"]).get(effect.choices) if effect.choices else None
         value = fact_type(project.config.facts[effect.fact]).answer(text, option, choices)
         self.db.set_fact(item["id"], effect.fact, value)
         self.db.add_event(item["id"], name, f"{effect.fact} set by the operator")
         Lifecycle(self.db, project).wake(item["id"])
 
-    def _move(self, name: str, effect: MoveEffect, project: ProjectContext, item: Any) -> list[int]:
+    def _move(self, name: str, effect: MoveEffect, project: ProjectContext, item: Any) -> list[str]:
         states, items = project.config.states, Lifecycle(self.db, project)
         affected = []
         stack = [item["id"]]
         while stack:
-            row = self.item_row(stack.pop())
+            row = self._row(stack.pop())
             if effect.descendants:
                 stack.extend(c["id"] for c in self.db.children(row["id"]))
             if row["state"] not in states or states[row["state"]].is_terminal:
@@ -222,24 +253,26 @@ class Swarm:
             for fact, value in effect.facts.items():
                 self.db.set_fact(row["id"], fact, value)
             items.move(row["id"], effect.state, f"{name} by the operator")
-            affected.append(row["id"])
+            affected.append(item_ref(project.row["name"], row["number"]))
         return affected
 
     # Commands on Swarm itself
 
-    def retry(self, item_id: int) -> None:
-        item = self.item_row(item_id)
+    def retry(self, ref: str) -> str:
+        item = self.item_row(ref)
         if not item["stalled"]:
-            raise SwarmError(f"item {item_id} is not stalled")
-        self.lifecycle(item["project_id"]).start_afresh(item_id)
-        self.db.add_event(item_id, "retry", "cleared by the operator")
+            raise SwarmError(f"item {self.ref(item)} is not stalled")
+        self.lifecycle(item["project_id"]).start_afresh(item["id"])
+        self.db.add_event(item["id"], "retry", "cleared by the operator")
+        return self.ref(item)
 
-    def set_impact(self, item_id: int, impact: int) -> None:
+    def set_impact(self, ref: str, impact: int) -> str:
         if not 1 <= impact <= 5:
             raise SwarmError("impact is from 1 to 5")
-        item = self.item_row(item_id)
-        self.lifecycle(item["project_id"]).override_impact(item_id, impact)
-        self.db.add_event(item_id, "impact", f"set to {impact} by the operator")
+        item = self.item_row(ref)
+        self.lifecycle(item["project_id"]).override_impact(item["id"], impact)
+        self.db.add_event(item["id"], "impact", f"set to {impact} by the operator")
+        return self.ref(item)
 
     # Views
 
@@ -259,10 +292,12 @@ class Swarm:
                 return [mark for name, mark in marked.items() if facts.get(name) not in (None, "", [], {})]
 
             items = []
-            for i in self.db.items(p["id"]):
+            rows = self.db.items(p["id"])
+            numbers = {i["id"]: i["number"] for i in rows}
+            for i in rows:
                 entry = {
-                    "id": i["id"], "title": item_label(i), "request": i["request"], "kind": i["kind"],
-                    "impact": effective_impact(i), "state": i["state"], "parent_id": i["parent_id"],
+                    "number": i["number"], "title": item_label(i), "request": i["request"], "kind": i["kind"],
+                    "impact": effective_impact(i), "state": i["state"], "parent_number": numbers.get(i["parent_id"]),
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
                     "stalled_reason": i["stalled_reason"], "awaiting": None,
                     "marks": marks(self.db.facts(i["id"])),
@@ -280,14 +315,16 @@ class Swarm:
             out.append({"project": p["name"], "folder": p["folder"], "items": items})
         return out
 
-    def history(self, item_id: int) -> dict[str, Any]:
-        item = self.item_row(item_id)
+    def history(self, ref: str) -> dict[str, Any]:
+        item = self.item_row(ref)
+        item_id = item["id"]
         return {
-            "item": {"id": item["id"], "title": item["title"], "request": item["request"], "state": item["state"]},
+            "item": {"project": self._row_project_name(item), "number": item["number"], "title": item["title"],
+                     "request": item["request"], "state": item["state"]},
             "facts": self.db.facts(item_id),
-            "findings": [dict(f) for f in self.db.findings(item_id, kept_only=False)],
-            "children": [c["id"] for c in self.db.children(item_id)],
-            "blockers": [b["id"] for b in self.db.blockers(item_id)],
+            "findings": [{k: v for k, v in dict(f).items() if k != "item_id"} for f in self.db.findings(item_id, kept_only=False)],
+            "children": [c["number"] for c in self.db.children(item_id)],
+            "blockers": [b["number"] for b in self.db.blockers(item_id)],
             "events": self.db.history(item_id),
         }
 

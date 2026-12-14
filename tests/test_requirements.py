@@ -11,7 +11,7 @@ from swarm.machine import ItemView, passes, validate_requirements
 
 
 def view(**kw) -> ItemView:
-    return ItemView(id=1, kind="feature", state="s", impact=3, parent_id=None, origin=None, depth=0, **kw)
+    return ItemView(id=1, number=1, kind="feature", state="s", impact=3, parent_id=None, parent_number=None, origin=None, depth=0, **kw)
 
 
 def test_visits_below_counts_entries_into_the_named_state():

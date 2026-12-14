@@ -21,7 +21,7 @@ def model_request(url: str = "http://127.0.0.1:9/v1", **changes: Any) -> ModelRe
     """A Model request asking for {"answer": ...} from the model server at url."""
     request: ModelRequest = {
         "run_id": "1",
-        "context": {"skill": "contract", "item_id": 1, "project": "contract", "state": "contract"},
+        "context": {"skill": "contract", "item_number": 1, "project": "contract", "state": "contract"},
         "instructions": "Answer the question.",
         "inputs": "## request\n\nWhat is the answer?",
         "feedback": None,
@@ -57,7 +57,7 @@ def agent_request(tmp_path: Path, **changes: Any) -> AgentRequest:
 def mirrored_item(**changes: Any) -> MirroredItem:
     """An item as Issue Tracking and Project Management modules are shown it."""
     item: MirroredItem = {
-        "id": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
-        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_id": None, "finished": False,
+        "number": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
+        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_number": None, "finished": False,
     }
     return {**item, **changes}  # type: ignore[typeddict-item]

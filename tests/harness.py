@@ -121,14 +121,26 @@ class Harness:
         out = self.cli("research", project, text)
         return int(out.split("#")[1].split()[0])
 
+    def occupy_first_ids(self, items: int = 2) -> None:
+        """Register a project `other` holding `items` rejected items, so the items of projects
+        made later have ids unlike their item numbers."""
+        self.cli("new", "other")
+        for _ in range(items):
+            self.cli("reject", self.ref(self.propose("occupied", project="other"), "other"))
+
     def run(self) -> None:
         self.cli("run", "--until-idle")
 
-    def answer(self, item_id: int, option: int | None = None, text: str | None = None) -> str:
+    @staticmethod
+    def ref(number: int, project: str = "app") -> str:
+        """How the operator names item `number` of `project`."""
+        return f"{project}#{number}"
+
+    def answer(self, number: int, option: int | None = None, text: str | None = None, project: str = "app") -> str:
         if option is not None:
-            return self.cli("answer", str(item_id), "--option", str(option))
+            return self.cli("answer", self.ref(number, project), "--option", str(option))
         assert text is not None
-        return self.cli("answer", str(item_id), "--text", text)
+        return self.cli("answer", self.ref(number, project), "--text", text)
 
     # Views
 
@@ -136,25 +148,24 @@ class Harness:
         args = ["status", "--json"] + ([project] if project else [])
         return json.loads(self.cli(*args))
 
-    def item(self, item_id: int) -> dict[str, Any]:
-        for p in self.status():
-            for i in p["items"]:
-                if i["id"] == item_id:
-                    return i
-        raise KeyError(item_id)
+    def item(self, number: int, project: str = "app") -> dict[str, Any]:
+        for i in self.items(project):
+            if i["number"] == number:
+                return i
+        raise KeyError(number)
 
     def items(self, project: str = "app") -> list[dict[str, Any]]:
         return self.status(project)[0]["items"]
 
-    def history(self, item_id: int) -> dict[str, Any]:
-        return json.loads(self.cli("history", str(item_id), "--json"))
+    def history(self, number: int, project: str = "app") -> dict[str, Any]:
+        return json.loads(self.cli("history", self.ref(number, project), "--json"))
 
-    def path(self, item_id: int) -> list[str]:
+    def path(self, number: int, project: str = "app") -> list[str]:
         """The states the item has entered, in order."""
-        return [e["to"] for e in self.history(item_id)["events"] if e["type"] == "transition"]
+        return [e["to"] for e in self.history(number, project)["events"] if e["type"] == "transition"]
 
-    def runs(self, item_id: int, skill: str | None = None) -> list[dict[str, Any]]:
-        return [e for e in self.history(item_id)["events"] if e["type"] == "run" and (skill is None or e["skill"] == skill)]
+    def runs(self, number: int, skill: str | None = None, project: str = "app") -> list[dict[str, Any]]:
+        return [e for e in self.history(number, project)["events"] if e["type"] == "run" and (skill is None or e["skill"] == skill)]
 
     # Version control, as the operator would use it
 

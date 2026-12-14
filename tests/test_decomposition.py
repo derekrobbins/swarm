@@ -16,6 +16,7 @@ SMALL = {"result": {"spec": "One file.", "small_enough": True, "size_reason": "o
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.new(verification=PASS)
     return h
 
@@ -33,12 +34,12 @@ def test_a_large_item_becomes_children_that_finish_it_once_the_operator_merges(h
     h.script.add("code#2", {"result": {"summary": "a"}, "files": {"a.txt": "a\n"}})
     h.script.add("code#3", {"result": {"summary": "b"}, "files": {"b.txt": "b\n"}})
     parent = h.propose()
-    h.cli("impact", str(parent), "4")
+    h.cli("impact", h.ref(parent), "4")
     h.run()
 
-    items = {i["id"]: i for i in h.items()}
+    items = {i["number"]: i for i in h.items()}
     assert set(items) == {1, 2, 3}
-    assert items[2]["parent_id"] == 1 and items[2]["title"] == "Write a"
+    assert items[2]["parent_number"] == 1 and items[2]["title"] == "Write a"
     assert items[2]["impact"] == 4 and items[3]["impact"] == 4  # children inherit impact
     assert h.path(2)[:2] == ["queued", "expand"]  # children wait for their blockers, then start at expansion
     entered = lambda item, state: next(e["at"] for e in h.history(item)["events"] if e["type"] == "transition" and e["to"] == state)  # noqa: E731
@@ -74,7 +75,7 @@ def test_drafted_steering_documents_reach_the_repository_as_a_first_child_that_b
     h.run()
 
     first = h.items()[1]
-    assert first["id"] == 2 and first["title"] == "Record the drafted steering documents"
+    assert first["number"] == 2 and first["title"] == "Record the drafted steering documents"
     assert h.path(2)[0] == "code"
     assert h.history(3)["blockers"] == [2] and h.history(4)["blockers"] == [2]
     assert h.history(2)["facts"]["change"]["paths"] == ["docs/adr/0001-use-text.md"]
@@ -133,6 +134,6 @@ def test_an_action_creates_children_from_pieces_with_the_facts_they_carry(h):
     out = h.cli("split", "app", "something")
     item = int(out.split("#")[1].split()[0])
     h.run()
-    (child,) = [i for i in h.items() if i["parent_id"] == item]
+    (child,) = [i for i in h.items() if i["parent_number"] == item]
     assert (child["title"], child["request"]) == ("Tetris", "what Tetris is")
-    assert h.history(child["id"])["facts"]["source"] == "web"
+    assert h.history(child["number"])["facts"]["source"] == "web"

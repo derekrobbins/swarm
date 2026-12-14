@@ -59,7 +59,7 @@ class Activity:
 
 
 def _line(row: Any, at: str, what: str) -> str:
-    return f"{datetime.fromisoformat(at).astimezone():%H:%M:%S}  {row['project']} #{row['item_id']}  {what}"
+    return f"{datetime.fromisoformat(at).astimezone():%H:%M:%S}  {row['project']} #{row['item_number']}  {what}"
 
 
 def _one_line(text: str | None) -> str:

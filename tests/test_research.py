@@ -14,6 +14,7 @@ TOO_LARGE = {"result": {"spec": "Two files.", "small_enough": False, "size_reaso
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.write_central(profiles={"fake-web-search": {"default": {"pages": {PAGE: "Widgets  are\nblue on Tuesdays."}}}})
     folder = h.new()
     (folder / "notes.txt").write_text("line one\nthe answer is 42\nline three\n")
@@ -41,7 +42,7 @@ NOTHING_FOUND = {"result": {"questions": [], "findings": []}}
 
 
 def _research_children(h: Harness, item: int) -> list[dict]:
-    return [i for i in h.items() if i["parent_id"] == item and i["kind"] == "research_question"]
+    return [i for i in h.items() if i["parent_number"] == item and i["kind"] == "research_question"]
 
 
 def test_expansion_requests_research_and_each_request_becomes_a_research_item(h):
@@ -57,8 +58,8 @@ def test_expansion_requests_research_and_each_request_becomes_a_research_item(h)
     assert h.path(item)[:5] == ["classify", "expand", "researching", "expand", "grill-arch"]
     web, code = _research_children(h, item)
     assert (web["title"], web["request"]) == ("What widgets are", "Their colour, from the docs")
-    assert h.path(web["id"]) == ["queued", "research-web", "done"]
-    assert h.path(code["id"]) == ["queued", "research-code", "done"]
+    assert h.path(web["number"]) == ["queued", "research-web", "done"]
+    assert h.path(code["number"]) == ["queued", "research-code", "done"]
     assert h.history(item)["facts"].get("findings") is None  # findings live on the research items
     second = h.runs(item, "expand")[1]["inputs"]
     assert "widgets are blue" in second and "the answer" in second
@@ -93,7 +94,7 @@ def test_only_checked_findings_are_kept_on_a_research_item(h):
     item = h.propose()
     h.run()
     (web,) = _research_children(h, item)
-    hist = h.history(web["id"])
+    hist = h.history(web["number"])
     kept = [f["claim"] for f in hist["findings"] if f["kept"]]
     assert kept == ["widgets are blue", "the answer"]
     reasons = {f["claim"]: f["reason"] for f in hist["findings"] if not f["kept"]}
@@ -126,8 +127,8 @@ def test_a_decomposed_child_is_shown_its_ancestors_findings(h):
         "decompose": [{"result": {"children": [{"title": "Write a", "description": "Create a.txt", "blockers": []}]}}]})
     item = h.propose()
     h.run()
-    (child,) = [i for i in h.items() if i["parent_id"] == item and i["kind"] == "feature"]
-    assert "widgets are blue" in h.runs(child["id"], "expand")[0]["inputs"]
+    (child,) = [i for i in h.items() if i["parent_number"] == item and i["kind"] == "feature"]
+    assert "widgets are blue" in h.runs(child["number"], "expand")[0]["inputs"]
 
 
 # Research rounds
@@ -168,15 +169,15 @@ def test_a_research_item_can_raise_a_question_and_its_parent_waits_for_it(h):
     item = h.propose()
     h.run()
     (code,) = _research_children(h, item)
-    (q,) = [i for i in h.items() if i["parent_id"] == code["id"]]
+    (q,) = [i for i in h.items() if i["parent_number"] == code["number"]]
     assert h.item(item)["state"] == "researching" and not h.item(item)["stalled"]
-    assert h.item(code["id"])["state"] == "questions"
-    assert h.item(q["id"])["state"] == "ask-operator"
+    assert h.item(code["number"])["state"] == "questions"
+    assert h.item(q["number"])["state"] == "ask-operator"
 
-    h.answer(q["id"], option=1)
+    h.answer(q["number"], option=1)
     h.run()
-    assert h.path(code["id"])[-3:] == ["questions", "research-code", "done"]
-    assert "notes.txt" in h.runs(code["id"], "research-code")[1]["inputs"]
+    assert h.path(code["number"])[-3:] == ["questions", "research-code", "done"]
+    assert "notes.txt" in h.runs(code["number"], "research-code")[1]["inputs"]
     assert h.path(item)[2:5] == ["researching", "expand", "grill-arch"]
 
 
@@ -185,7 +186,7 @@ def test_a_stalled_research_item_holds_its_parent_in_researching(h):
     item = h.propose()
     h.run()
     (web,) = _research_children(h, item)
-    assert h.item(web["id"])["stalled"]
+    assert h.item(web["number"])["stalled"]
     parent = h.item(item)
     assert parent["state"] == "researching" and not parent["stalled"]
 

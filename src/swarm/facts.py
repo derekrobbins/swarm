@@ -246,12 +246,12 @@ class Items(Plain):
         project = r.item.project
         own = set(ItemContext(r.db, project, r.item.top_id()).tree())
         problems = []
-        for item_id in value:
-            row = r.db.item(item_id)
-            if row is None or row["project_id"] != project.row["id"]:
-                problems.append(f"{name}: there is no item {item_id} in this project")
-            elif item_id in own:
-                problems.append(f"{name}: item {item_id} is part of this item's own work")
+        for number in value:
+            row = r.db.item_by_number(project.row["id"], number)
+            if row is None:
+                problems.append(f"{name}: there is no item {number} in this project")
+            elif row["id"] in own:
+                problems.append(f"{name}: item {number} is part of this item's own work")
         return problems
 
 

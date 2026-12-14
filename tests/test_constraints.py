@@ -20,6 +20,7 @@ NO_CONFLICTS = {"main_code_conflicts": [], "inflight_code_conflicts": [], "infli
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.new(verification=PASS)
     h.script.write(LEAF)
     return h
@@ -62,7 +63,7 @@ def _in_flight_waiting_on_a_question(h: Harness) -> tuple[int, int]:
     h.run()
     (q,) = [i for i in h.items() if i["kind"] == "question"]
     assert h.item(item)["state"] == "questions" and q["state"] == "ask-operator"
-    return item, q["id"]
+    return item, q["number"]
 
 
 def _changes_each_time(h: Harness, item: int) -> None:
@@ -104,8 +105,8 @@ def test_in_flight_plans_that_conflict_are_sent_back_without_asking_and_resume_o
 
     # The conflict check saw the in-flight work, but neither the question nor itself.
     (check,) = h.runs(constraint, "find-conflicts")
-    assert f"id: {feature}" in check["inputs"]
-    assert f"id: {q}\n" not in check["inputs"] and f"id: {constraint}\n" not in check["inputs"]
+    assert f"number: {feature}" in check["inputs"]
+    assert f"number: {q}\n" not in check["inputs"] and f"number: {constraint}\n" not in check["inputs"]
 
     assert "ask-rework" not in h.path(constraint)
     assert h.path(constraint)[2:5] == ["conflicts", "send-back", "grill-arch"]
@@ -139,12 +140,12 @@ def test_conflicting_written_code_waits_for_the_operator_to_decide(h):
     assert awaiting["shows"]["inflight_code_conflicts"] == [feature]
     assert awaiting["shows"]["rework_recommended"] is True
     out = h.cli("status")
-    assert f"reply with: swarm rework {constraint} yes | no" in out
+    assert f"reply with: swarm rework app#{constraint} yes | no" in out
     assert "rework_tradeoffs: Rework costs two changes." in out
 
-    assert "answer yes or no" in h.cli("rework", str(constraint), "maybe", expect=1)
-    assert "answer yes or no" in h.cli("rework", str(constraint), "--option", "1", expect=1)
-    assert "not waiting for 'rework'" in h.cli("rework", str(feature), "yes", expect=1)
+    assert "answer yes or no" in h.cli("rework", h.ref(constraint), "maybe", expect=1)
+    assert "answer yes or no" in h.cli("rework", h.ref(constraint), "--option", "1", expect=1)
+    assert "not waiting for 'rework'" in h.cli("rework", h.ref(feature), "yes", expect=1)
 
 
 def test_rework_makes_one_child_per_conflict_after_the_steering_document_and_sends_in_flight_code_back(h):
@@ -152,7 +153,7 @@ def test_rework_makes_one_child_per_conflict_after_the_steering_document_and_sen
     constraint = _constraint(h, main_code_conflicts=["Convert a.py to UTC", "Convert b.py to UTC"],
                              inflight_code_conflicts=[feature])
     h.run()
-    assert "Set rework_existing on item" in h.cli("rework", str(constraint), "yes")
+    assert f"Set rework_existing on item app#{constraint}.\n" == h.cli("rework", h.ref(constraint), "yes")
     h.run()
 
     assert h.path(constraint)[2:6] == ["conflicts", "ask-rework", "send-back", "grill-arch"]
@@ -180,7 +181,7 @@ def test_without_rework_the_constraint_is_one_change_and_written_code_stays(h):
     feature = _in_flight_with_written_code(h)
     constraint = _constraint(h, main_code_conflicts=["Convert a.py to UTC"], inflight_code_conflicts=[feature])
     h.run()
-    h.cli("rework", str(constraint), "no")
+    h.cli("rework", h.ref(constraint), "no")
     h.run()
     assert h.path(constraint)[2:5] == ["conflicts", "ask-rework", "grill-arch"]
     assert h.history(constraint)["children"] == []
@@ -194,7 +195,7 @@ def test_rejecting_the_constraint_releases_the_work_it_sent_back(h):
     constraint = _constraint(h, inflight_plan_conflicts=[feature])
     h.run()
     assert h.item(feature)["state"] == "queued"
-    h.cli("reject", str(constraint))
+    h.cli("reject", h.ref(constraint))
     h.run()
     assert h.item(constraint)["state"] == "rejected"
     assert h.item(feature)["state"] == "merge"

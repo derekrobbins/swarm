@@ -63,11 +63,11 @@ class Script:
             return {"responses": {}}
         return json.loads(self._script_file.read_text(encoding="utf-8"))
 
-    def next(self, skill: str, item_id: Any) -> dict[str, Any]:
+    def next(self, skill: str, item_number: Any) -> dict[str, Any]:
         with _LOCK:
             data = self._load()
             consumed = json.loads(self._consumed_file.read_text(encoding="utf-8")) if self._consumed_file.exists() else {}
-            for key in (f"{skill}#{item_id}", skill):
+            for key in (f"{skill}#{item_number}", skill):
                 responses = data["responses"].get(key)
                 if responses:
                     i = consumed.get(key, 0)

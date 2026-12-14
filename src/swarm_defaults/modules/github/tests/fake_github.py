@@ -16,6 +16,7 @@ class FakeGitHub:
         self.pulls: dict[int, dict[str, Any]] = {}
         self.issues: dict[int, dict[str, Any]] = {}
         self.cards: dict[str, str | None] = {}
+        self.card_titles: dict[str, str] = {}
         self.server = RecordedServer({
             ("POST", "/user/repos"): self.create_repo,
             ("POST", "/graphql"): self.graphql,
@@ -70,6 +71,7 @@ class FakeGitHub:
         if "addProjectV2DraftIssue" in q:
             item = f"I{len(self.cards) + 1}"
             self.cards[item] = None
+            self.card_titles[item] = v["t"]
             return Response(200, {"data": {"addProjectV2DraftIssue": {"projectItem": {"id": item}}}})
         if "updateProjectV2ItemFieldValue" in q:
             self.cards[v["i"]] = v["o"]

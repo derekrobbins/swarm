@@ -7,7 +7,7 @@ from swarm.testing.siblings import load_sibling
 
 make = load_sibling(__file__, "contract").make
 
-ITEM = mirrored_item(id=7, project="app", title="Add a greeting", request="say hello")
+ITEM = mirrored_item(number=7, project="app", title="Add a greeting", request="say hello")
 
 
 def _repo(tmp_path, name="app"):
@@ -57,6 +57,7 @@ def test_items_become_issues_that_close_when_the_item_finishes(tmp_path):
     ext = gh.mirror_issue(repository, ITEM, None)["external_id"]
     assert fake.issues[1]["title"] == "Add a greeting" and fake.issues[1]["state"] == "open"
     assert "State: classify" in fake.issues[1]["body"]
+    assert "Mirrored from Swarm item app#7." in fake.issues[1]["body"]  # the project too: one tracker may serve several
     gh.mirror_issue(repository, {**ITEM, "state": "done", "finished": True}, ext)
     assert fake.issues[1]["state"] == "closed" and len(fake.issues) == 1
 
@@ -66,6 +67,7 @@ def test_cards_move_to_the_column_named_after_the_state(tmp_path):
     repository = _repo(tmp_path)
     ext = gh.mirror_card(repository, ITEM, ["classify", "research"], None)["external_id"]
     assert fake.cards[ext] == "O-classify"
+    assert fake.card_titles[ext] == "app#7 Add a greeting"  # one board may serve several projects
     gh.mirror_card(repository, {**ITEM, "state": "research"}, ["classify", "research"], ext)
     assert fake.cards[ext] == "O-research"
     gh.mirror_card(repository, {**ITEM, "state": "spec"}, ["classify", "research", "spec"], ext)

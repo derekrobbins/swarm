@@ -11,6 +11,7 @@ from harness import LEAF, Harness, question
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.new()
     return h
 
@@ -39,9 +40,9 @@ def test_an_inconsequential_question_settles_when_the_blind_answer_matches_the_r
     assert path[:5] == ["classify", "expand", "grill-arch", "questions", "grill-arch"]
     assert path[-1] == "merge"
     (q,) = _questions(h)
-    assert q["parent_id"] == item and q["request"] == "Which file format?"
-    assert h.path(q["id"]) == ["judge", "blind-answer", "match", "agreed", "answered"]
-    facts = h.history(q["id"])["facts"]
+    assert q["parent_number"] == item and q["request"] == "Which file format?"
+    assert h.path(q["number"]) == ["judge", "blind-answer", "match", "agreed", "answered"]
+    facts = h.history(q["number"])["facts"]
     assert facts["answer"] == "plain text" and facts["matched"] == "plain text"
 
 
@@ -53,10 +54,10 @@ def test_the_blind_worker_sees_neither_options_nor_recommendation_and_the_matche
     h.propose()
     h.run()
     (q,) = _questions(h)
-    (blind,) = h.runs(q["id"], "blind-answer")
+    (blind,) = h.runs(q["number"], "blind-answer")
     assert "Which file format?" in blind["inputs"]
     assert "plain-text-format" not in blind["inputs"] and "json-format" not in blind["inputs"]
-    (match,) = h.runs(q["id"], "match-answer")
+    (match,) = h.runs(q["number"], "match-answer")
     assert "plain-text-format" in match["inputs"] and "Use json." in match["inputs"]
     assert "recommended" not in match["inputs"]
 
@@ -70,7 +71,7 @@ def test_a_consequential_question_waits_for_the_operator_without_a_blind_answer(
     assert h.item(item)["state"] == "questions"
     (q,) = _questions(h)
     assert q["state"] == "ask-operator"
-    assert h.runs(q["id"], "blind-answer") == []
+    assert h.runs(q["number"], "blind-answer") == []
     awaiting = q["awaiting"]
     assert awaiting["command"] == "answer"
     assert awaiting["choices"] == ["sqlite", "postgres"]
@@ -87,10 +88,10 @@ def test_the_operators_answer_returns_the_item_to_the_state_that_raised_the_ques
     h.run()
     (q,) = _questions(h)
 
-    assert "Set answer on item" in h.answer(q["id"], option=2)
+    assert "Set answer on item" in h.answer(q["number"], option=2)
     h.run()
-    assert h.item(q["id"])["state"] == "answered"
-    assert h.history(q["id"])["facts"]["answer"] == "postgres"
+    assert h.item(q["number"])["state"] == "answered"
+    assert h.history(q["number"])["facts"]["answer"] == "postgres"
     assert h.path(item)[3:5] == ["questions", "grill-arch"]
     assert h.item(item)["state"] == "merge"
     # The rerun of grill-arch was shown the answer.
@@ -104,8 +105,8 @@ def test_the_operator_may_answer_in_their_own_words(h):
     h.propose()
     h.run()
     (q,) = _questions(h)
-    h.answer(q["id"], text="duckdb")
-    assert h.history(q["id"])["facts"]["answer"] == "duckdb"
+    h.answer(q["number"], text="duckdb")
+    assert h.history(q["number"])["facts"]["answer"] == "duckdb"
 
 
 def test_a_dissenting_blind_answer_sends_the_question_to_the_operator_and_is_shown(h):
@@ -160,7 +161,7 @@ def test_more_blind_answers_are_more_states_and_every_one_must_agree(h):
     h.propose()
     h.run()
     (q,) = _questions(h)
-    assert h.path(q["id"]) == ["judge", "blind-answer", "match", "blind-answer-2", "match-2", "ask-operator"]
+    assert h.path(q["number"]) == ["judge", "blind-answer", "match", "blind-answer-2", "match-2", "ask-operator"]
 
 
 def test_answers_are_validated(h):
@@ -169,11 +170,11 @@ def test_answers_are_validated(h):
     item = h.propose()
     h.run()
     (q,) = _questions(h)
-    assert "choose an option from 1 to 2" in h.cli("answer", str(q["id"]), "--option", "3", expect=1)
-    assert "not waiting for 'answer'" in h.cli("answer", str(item), "--option", "1", expect=1)
-    h.answer(q["id"], option=1)
+    assert "choose an option from 1 to 2" in h.cli("answer", h.ref(q["number"]), "--option", "3", expect=1)
+    assert "not waiting for 'answer'" in h.cli("answer", h.ref(item), "--option", "1", expect=1)
+    h.answer(q["number"], option=1)
     h.run()
-    assert "not waiting for 'answer'" in h.cli("answer", str(q["id"]), "--option", "1", expect=1)
+    assert "not waiting for 'answer'" in h.cli("answer", h.ref(q["number"]), "--option", "1", expect=1)
 
 
 def test_a_question_with_an_out_of_range_recommendation_is_an_invalid_result(h):

@@ -114,7 +114,7 @@ class GitHub:
         lines = [item["request"], "", f"State: {item['state']} · Kind: {item.get('kind') or '-'} · Impact: {item.get('impact') or '-'}"]
         if item.get("stalled"):
             lines.append(f"Stalled: {item.get('stalled_reason')}")
-        lines += ["", f"Mirrored from Swarm item #{item['id']}. Changes made here do not change the item."]
+        lines += ["", f"Mirrored from Swarm item {item['project']}#{item['number']}. Changes made here do not change the item."]
         return "\n".join(lines)
 
     def mirror_issue(self, repository: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
@@ -147,7 +147,7 @@ class GitHub:
         if external_id is None:
             data = self._graphql(
                 "mutation($p: ID!, $t: String!, $b: String!) { addProjectV2DraftIssue(input: {projectId: $p, title: $t, body: $b}) { projectItem { id } } }",
-                {"p": board["id"], "t": f"#{item['id']} {item['title']}", "b": self._issue_body(item)},
+                {"p": board["id"], "t": f"{item['project']}#{item['number']} {item['title']}", "b": self._issue_body(item)},
             )
             external_id = data["addProjectV2DraftIssue"]["projectItem"]["id"]
         option = board["options"].get(str(item["state"]).lower())
