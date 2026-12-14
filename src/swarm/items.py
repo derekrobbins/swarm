@@ -101,10 +101,12 @@ class ItemContext:
         db, row = self.db, self.row
         return ItemView(
             id=self.id,
+            number=row["number"],
             kind=row["kind"],
             state=row["state"],
             impact=effective_impact(row),
             parent_id=row["parent_id"],
+            parent_number=None if row["parent_id"] is None else self._other(row["parent_id"]).number,
             origin=row["origin"],
             depth=row["depth"],
             facts=db.facts(self.id),
@@ -256,6 +258,11 @@ class Lifecycle:
         self.db.override_impact(item_id, impact)
         self._mirror(item_id)
 
+    def _number(self, item_id: int) -> int:
+        row = self.db.item(item_id)
+        assert row is not None
+        return row["number"]
+
     # Mirroring
 
     def _mirror(self, item_id: int) -> None:
@@ -265,10 +272,10 @@ class Lifecycle:
             return
         states = project.config.states
         data: MirroredItem = {
-            "id": item["id"], "project": project.row["name"], "title": item_label(item),
+            "number": item["number"], "project": project.row["name"], "title": item_label(item),
             "request": item["request"], "kind": item["kind"], "impact": effective_impact(item),
             "state": item["state"], "stalled": bool(item["stalled"]), "stalled_reason": item["stalled_reason"],
-            "parent_id": item["parent_id"],
+            "parent_number": None if item["parent_id"] is None else self._number(item["parent_id"]),
             "finished": item["state"] in states and states[item["state"]].is_terminal,
         }
         for module_type in (ISSUE_TRACKING, PROJECT_MANAGEMENT):

@@ -106,3 +106,25 @@ def test_status_shows_numbers_and_a_reply_names_the_project(h):
 
 def test_a_project_name_of_only_digits_is_refused(h):
     assert "a project name may not be only digits" in h.cli("new", "42", expect=1)
+
+
+# What leaves Swarm
+
+
+def test_branches_and_commits_are_named_by_the_item_number(h):
+    h.occupy_first_ids()
+    h.new()
+    item = h.propose()
+    h.run()
+    assert item == 1 and h.item(item)["state"] == "merge"
+    log = h.git("log", "--format=%B", "swarm/1")
+    assert "Swarm item 1, code" in log and "Merge item 1:" in log
+
+
+def test_a_mirrored_item_carries_its_number(h):
+    h.occupy_first_ids()
+    h.write_central(modules={"issue_tracking": {"module": "fake-mirror"}})
+    h.new(verification=PASS)
+    item = h.propose()
+    issue = json.loads(h.mirror_state.read_text())["issues"]["issues-1"]["item"]
+    assert item == 1 and issue["number"] == 1 and issue["parent_number"] is None and "id" not in issue

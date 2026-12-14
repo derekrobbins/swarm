@@ -114,7 +114,7 @@ class MergeBranch:
         integ, leaf = copies.ensure_integration_branch(), copies.leaf
         if not vc.branch_exists(repository, leaf):
             raise Stall(f"there is no branch {leaf} to merge")
-        result = vc.merge(repository, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.id}: {item_label(t.item.row, 60)}")
+        result = vc.merge(repository, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.number}: {item_label(t.item.row, 60)}")
         vc.delete_branch(repository, leaf)
         if result["merged"]:
             t.db.set_fact(t.item.id, settings["conflicts"], None)
@@ -250,7 +250,7 @@ class Note:
 
 def _pull_request_body(t: Transition) -> str:
     row = t.item.row
-    lines = [row["request"], "", f"Swarm item {t.item.id}."]
+    lines = [row["request"], "", f"Swarm item {t.item.number}."]
     children = t.db.children(t.item.id)
     if children:
         lines += ["", "Made of:"] + [f"- {item_label(c)}" for c in children]

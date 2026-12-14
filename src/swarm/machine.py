@@ -35,10 +35,12 @@ class ItemView:
     """What requirements may look at: an item's recorded facts and its relations."""
 
     id: int
+    number: int
     kind: str | None
     state: str
     impact: int | None
     parent_id: int | None
+    parent_number: int | None
     origin: str | None
     depth: int
     facts: dict[str, Any] = field(default_factory=dict)
@@ -48,8 +50,8 @@ class ItemView:
 
     def as_data(self) -> CheckedItem:
         return {
-            "id": self.id, "kind": self.kind, "state": self.state, "impact": self.impact,
-            "parent_id": self.parent_id, "origin": self.origin, "depth": self.depth, "facts": self.facts,
+            "number": self.number, "kind": self.kind, "state": self.state, "impact": self.impact,
+            "parent_number": self.parent_number, "origin": self.origin, "depth": self.depth, "facts": self.facts,
             "children": [{"state": c.state, "via": c.via} for c in self.children],
             "blockers": [{"state": b.state, "via": b.via} for b in self.blockers],
         }

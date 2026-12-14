@@ -130,7 +130,7 @@ class WorkingCopies:
         touched = _protected(vc.uncommitted_paths(str(path)))
         if touched:
             raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
-        vc.commit(str(path), f"{item_label(self.item.row, 72)}\n\nSwarm item {self.item.id}, {skill_name}")
+        vc.commit(str(path), f"{item_label(self.item.row, 72)}\n\nSwarm item {self.item.number}, {skill_name}")
         touched = _protected(vc.changed_paths(repository, self.integration, self.leaf))
         if touched:
             raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")

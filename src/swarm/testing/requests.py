@@ -57,7 +57,7 @@ def agent_request(tmp_path: Path, **changes: Any) -> AgentRequest:
 def mirrored_item(**changes: Any) -> MirroredItem:
     """An item as Issue Tracking and Project Management modules are shown it."""
     item: MirroredItem = {
-        "id": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
-        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_id": None, "finished": False,
+        "number": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
+        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_number": None, "finished": False,
     }
     return {**item, **changes}  # type: ignore[typeddict-item]

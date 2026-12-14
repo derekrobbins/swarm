@@ -227,7 +227,7 @@ class CodeHosting(Protocol):
 class MirroredItem(TypedDict):
     """An item as it is mirrored outward."""
 
-    id: int
+    number: int  # the item number, counted within its project
     project: str
     title: str  # the item's title, or the first line of its request
     request: str
@@ -236,7 +236,7 @@ class MirroredItem(TypedDict):
     state: str
     stalled: bool
     stalled_reason: str | None
-    parent_id: int | None
+    parent_number: int | None
     finished: bool  # its state is terminal
 
 
@@ -277,11 +277,11 @@ class RelatedItem(TypedDict):
 class CheckedItem(TypedDict):
     """An item as a module's check sees it: its recorded facts and its relations."""
 
-    id: int
+    number: int  # the item number, counted within its project
     kind: str | None
     state: str
     impact: int | None
-    parent_id: int | None
+    parent_number: int | None
     origin: str | None
     depth: int
     facts: dict[str, Any]

@@ -19,8 +19,8 @@ class Tracker:
     def mirror_issue(self, repository, item, external_id):
         if self.fail:
             raise RuntimeError("tracker unavailable")
-        self.seen.append((item["id"], item["state"], item["stalled"]))
-        return {"external_id": f"issue-{item['id']}"}
+        self.seen.append((item["number"], item["state"], item["stalled"]))
+        return {"external_id": f"issue-{item['number']}"}
 
 
 @pytest.fixture

@@ -53,7 +53,7 @@ def test_items_are_mirrored_outward_as_issues_and_board_cards(h):
     mirror = json.loads(h.mirror_state.read_text())
     assert list(mirror["issues"]) == ["issues-1"]
     issue = mirror["issues"]["issues-1"]["item"]
-    assert issue["id"] == item and issue["title"] == "Add a greeting" and issue["state"] == "merge"
+    assert issue["number"] == item and issue["title"] == "Add a greeting" and issue["state"] == "merge"
     card = mirror["board"]["board-1"]
     assert card["column"] == "merge" and "grill-arch" in card["columns"]
 
