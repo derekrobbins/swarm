@@ -32,9 +32,8 @@ CONTRACT_VERSIONS: dict[str, int] = {
     SANDBOX: 1,
 }
 
-REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, WEB_SEARCH)
-OPTIONAL_TYPES: tuple[str, ...] = (CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
-ALL_TYPES = REQUIRED_TYPES + OPTIONAL_TYPES
+# Which of these a project needs follows from its state machine (see swarm.engine.required_module_types).
+ALL_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, WEB_SEARCH, CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
 
 # Abstract tool names a skill may declare. Harness modules map the first three to their own
 # tools; search_web is served by Swarm through the Web Search module.

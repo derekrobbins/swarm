@@ -26,7 +26,7 @@ from swarm.errors import Stall
 from swarm.facts import Recording, build_schema, check_result, record_result
 from swarm.items import ItemContext, Lifecycle
 from swarm.modules.contracts import (
-    HARNESS, SEARCH_WEB, WEB_SEARCH, BridgedTool, HarnessRequest, Outcome, SuppliesTools,
+    HARNESS, SEARCH_WEB, WEB_SEARCH, BridgedTool, WebSearch, HarnessRequest, Outcome, SuppliesTools,
 )
 from swarm.paths import Paths
 from swarm.project import ProjectContext
@@ -240,7 +240,8 @@ class Workers:
 
     def _harness_name(self) -> str:
         choice = self.project.config.module_choice(HARNESS)
-        return choice.module if choice else HARNESS
+        assert choice is not None, "the project check confirms a harness is configured before any worker runs"
+        return choice.module
 
     def _module_files(self, module_type: str) -> list[str]:
         """The module's own directory. Its worker must be able to read it, since a module may
@@ -260,13 +261,17 @@ class Workers:
             if name in module_tools:
                 spec, _ = module_tools[name]
                 tools.append({"name": spec.name, "description": spec.description, "parameters": spec.parameters})
-        web = project.modules.get(WEB_SEARCH)
+
+        def _web() -> WebSearch:
+            web = project.modules.get(WEB_SEARCH)
+            assert web is not None, "the project check confirms web search is configured for a skill that uses it"
+            return web
 
         def handler(name: str, args: dict[str, Any]) -> Any:
             if name == SEARCH_WEB_TOOL["name"]:
-                return web.search(str(args["query"]), int(args.get("limit") or 8))
+                return _web().search(str(args["query"]), int(args.get("limit") or 8))
             if name == FETCH_PAGE_TOOL["name"]:
-                page = web.fetch(str(args["url"]))
+                page = _web().fetch(str(args["url"]))
                 db.add_fetched(item_id, run_id, str(args["url"]), page["content"])
                 return page
             _, module_type = module_tools[name]

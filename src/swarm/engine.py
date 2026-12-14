@@ -68,11 +68,33 @@ class Transition:
         return Recording(self.item, self.items, run_id, working_copy)
 
 
+def required_module_types(project: ProjectContext) -> dict[str, str]:
+    """The module types the project's state machine cannot run without, each with what needs it first."""
+    from swarm.actions import REGISTRY
+    from swarm.modules.contracts import HARNESS, SEARCH_WEB, VERSION_CONTROL, WEB_SEARCH
+
+    needed: dict[str, str] = {VERSION_CONTROL: "every state machine"}
+    for name, s in project.config.states.items():
+        for step in s.work():
+            if step.skill:
+                needed.setdefault(HARNESS, f"state {name!r}, which runs skill {step.skill!r}")
+                skill = project.skills.get(step.skill)
+                if skill is not None and SEARCH_WEB in skill.tools:
+                    needed.setdefault(WEB_SEARCH, f"skill {step.skill!r}, which uses {SEARCH_WEB}")
+            elif step.action in REGISTRY:
+                for t in REGISTRY[step.action].needs:
+                    needed.setdefault(t, f"action {step.action!r} in state {name!r}")
+    return needed
+
+
 def validate_project(project: ProjectContext) -> None:
     """Check that a project's skills and modules fit its configuration, before running."""
     from swarm.machine import validate_requirements
     from swarm.skills import validate_tools
 
+    for module_type, what in required_module_types(project).items():
+        if not project.modules.has(module_type):
+            raise ConfigError(f"module type {module_type} is required by {what} but no module is configured for it")
     validate_tools(project.skills, set(project.modules.tools()))
     for name, s in project.config.states.items():
         validate_requirements(s.requires, where=f"state {name!r}", module_checks=project.checks)

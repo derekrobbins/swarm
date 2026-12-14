@@ -73,6 +73,42 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
     assert "configures no 'propose' command" in h.cli("propose", "app", "x", expect=1)
 
 
+def _one_skill_machine(h, skill_text: str, **extra) -> None:
+    defaults = default_configuration()
+    h.write_project_config({
+        "verification": PASS,
+        "facts": {**{f: None for f in defaults["facts"]}, "reply": {"type": "text", "description": "The reply."}},
+        "commands": {**{c: None for c in defaults["commands"]}, "ask": {"help": "ask", "create": {"state": "inbox"}}},
+        "states": {**{s: None for s in defaults["states"]},
+                   "inbox": {"skill": "triage", "reads": ["request"], "writes": ["reply"], "next": ["done"],
+                             "requires": [{"no_fact": "reply"}]},
+                   "done": {"requires": [{"has_fact": "reply"}]}},
+        **extra,
+    })
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "triage", skill_text)
+
+
+def test_a_machine_with_no_web_research_runs_without_web_search(h):
+    _one_skill_machine(h, CUSTOM_TRIAGE, modules={"web_search": None})
+    h.script.write({"triage": [{"result": {"reply": "T"}}]})
+    q = int(h.cli("ask", "app", "hello").split("#")[1])
+    h.run()
+    assert h.path(q) == ["inbox", "done"]
+
+
+def test_a_skill_with_search_web_requires_web_search(h):
+    with_tool = CUSTOM_TRIAGE.replace("time_limit: 120", "time_limit: 120\ntools: [search_web]")
+    _one_skill_machine(h, with_tool, modules={"web_search": None})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "module type web_search is required by skill" in out
+
+
+def test_version_control_is_required_by_every_machine(h):
+    _one_skill_machine(h, CUSTOM_TRIAGE, modules={"version_control": None})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "module type version_control is required" in out
+
+
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
     strict = (defaults_dir() / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))

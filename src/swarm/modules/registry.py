@@ -10,7 +10,7 @@ from swarm.config import Config
 from swarm.errors import ModuleError
 from swarm.machine import ModuleCheck
 from swarm.modules.contracts import (
-    ALL_TYPES, REQUIRED_TYPES, Harness, CodeHosting, IssueTracking, ProjectManagement, Sandbox, SuppliesChecks,
+    ALL_TYPES, Harness, CodeHosting, IssueTracking, ProjectManagement, Sandbox, SuppliesChecks,
     VersionControl, WebSearch,
 )
 from swarm.modules.loader import ModuleDir, discover, load_module
@@ -58,9 +58,6 @@ class ProjectModules:
             if module_type not in md.manifest.provides:
                 raise ModuleError(f"module {choice.module!r} is configured for {module_type} but does not provide it")
             self._dirs[module_type] = md
-        for t in REQUIRED_TYPES:
-            if t not in self._dirs:
-                raise ModuleError(f"module type {t} is required but not configured")
 
     @overload
     def get(self, module_type: Literal["version_control"]) -> VersionControl: ...

@@ -22,7 +22,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from swarm.errors import ConfigError
-from swarm.modules.contracts import ALL_TYPES, REQUIRED_TYPES
+from swarm.modules.contracts import ALL_TYPES, VERSION_CONTROL
 from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
@@ -327,9 +327,8 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
 def validate_config(config: Config) -> None:
     from swarm.machine import validate_requirements
 
-    for t in REQUIRED_TYPES:
-        if config.module_choice(t) is None:
-            raise ConfigError(f"module type {t} is required but no module is configured for it")
+    if config.module_choice(VERSION_CONTROL) is None:  # every machine keeps its work in a repository
+        raise ConfigError(f"module type {VERSION_CONTROL} is required but no module is configured for it")
     for name, model in config.models.items():
         for server in model.servers:
             if server not in config.model_servers:
