@@ -96,7 +96,7 @@ class RunContext(TypedDict):
     """Which run this is, for a module's own log. A module behaves the same whatever it says."""
 
     skill: str
-    item_id: int
+    item_number: int
     project: str
     state: str
 

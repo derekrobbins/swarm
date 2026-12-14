@@ -16,6 +16,7 @@ SMALL = {"result": {"spec": "One file.", "small_enough": True, "size_reason": "o
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.new(verification=PASS)
     return h
 

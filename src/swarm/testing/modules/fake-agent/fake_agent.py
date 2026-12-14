@@ -21,7 +21,7 @@ class FakeAgent:
     def run(self, request: dict[str, Any]) -> dict[str, Any]:
         ctx = request.get("context") or {}
         self.script.record_call(request)
-        response = self.script.next(ctx.get("skill", ""), ctx.get("item_id"))
+        response = self.script.next(ctx.get("skill", ""), ctx.get("item_number"))
         log = f"fake agent ran {ctx.get('skill')}"
         if "delay" in response:
             time.sleep(float(response["delay"]))

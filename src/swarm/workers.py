@@ -194,7 +194,7 @@ class Workers:
         server_cfg = config.model_servers[server]
         request: ModelRequest = {
             "run_id": str(run_id),
-            "context": {"skill": skill.name, "item_id": self.item.id, "project": project.row["name"], "state": self.state},
+            "context": {"skill": skill.name, "item_number": self.item.number, "project": project.row["name"], "state": self.state},
             "instructions": skill.instructions,
             "inputs": job.inputs,
             "feedback": feedback,

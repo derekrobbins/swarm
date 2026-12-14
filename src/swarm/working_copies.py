@@ -1,7 +1,7 @@
 """An item's branches and working copies, and Swarm's commit and verification of a change.
 
 Branches: `swarm/<top>` is a top-level item's integration branch, and `swarm/<top>-<item>`
-holds one leaf's change until it is merged into it.
+holds one leaf's change until it is merged into it, each named by item numbers.
 """
 
 from __future__ import annotations
@@ -29,12 +29,12 @@ class WorkerFailure(Exception):
     """The worker's attempt is discarded and counted as failed."""
 
 
-def integration_branch(top_id: int) -> str:
-    return f"swarm/{top_id}"
+def integration_branch(top_number: int) -> str:
+    return f"swarm/{top_number}"
 
 
-def leaf_branch(top_id: int, item_id: int) -> str:
-    return f"swarm/{top_id}-{item_id}"
+def leaf_branch(top_number: int, number: int) -> str:
+    return f"swarm/{top_number}-{number}"
 
 
 def _protected(paths: list[str]) -> list[str]:
@@ -72,11 +72,11 @@ class WorkingCopies:
 
     @property
     def integration(self) -> str:
-        return integration_branch(self.item.top_id())
+        return integration_branch(self.item.top_number())
 
     @property
     def leaf(self) -> str:
-        return leaf_branch(self.item.top_id(), self.item.id)
+        return leaf_branch(self.item.top_number(), self.item.number)
 
     def scratch_path(self, purpose: str) -> Path:
         return self.root / f"{purpose}{self.item.id}-{uuid.uuid4().hex[:8]}"

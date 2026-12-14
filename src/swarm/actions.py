@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from swarm.config import ACTIONS, Config
 from swarm.errors import ConfigError, Stall
 from swarm.facts import Piece, create_children
-from swarm.items import ItemContext, item_label
+from swarm.items import ItemContext, item_label, item_ref
 from swarm.machine import route
 from swarm.modules.contracts import CODE_HOSTING
 
@@ -191,7 +191,8 @@ class SendBack:
 
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
         db, via, target, facts = t.db, settings["items"], settings["state"], settings.get("facts") or {}
-        named = [i for i in db.facts(t.item.id).get(via) or [] if db.item(i) is not None]
+        project_id = t.project.row["id"]
+        named = [row["id"] for n in db.facts(t.item.id).get(via) or [] if (row := db.item_by_number(project_id, n)) is not None]
         tops = dict.fromkeys(ItemContext(db, t.project, i).top_id() for i in named)
         for top in tops:
             for item_id in ItemContext(db, t.project, top).tree():
@@ -201,7 +202,7 @@ class SendBack:
                 db.add_blocker(item_id, t.item.id, via)
                 for name, value in facts.items():
                     db.set_fact(item_id, name, value)
-                t.items.move(item_id, target, f"sent back by item {t.item.id}")
+                t.items.move(item_id, target, f"sent back by {item_ref(t.project.row['name'], t.item.number)}")
         return Outcome.CONTINUE
 
 

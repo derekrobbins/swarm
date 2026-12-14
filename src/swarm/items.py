@@ -42,6 +42,11 @@ class ItemContext:
         assert row is not None
         return row
 
+    @property
+    def number(self) -> int:
+        """The item number: what workers, the operator and other software know the item by."""
+        return self.row["number"]
+
     def ancestors(self) -> list[int]:
         """From the top-level item down to this item's parent."""
         chain: list[int] = []
@@ -54,6 +59,10 @@ class ItemContext:
     def top_id(self) -> int:
         chain = self.ancestors()
         return chain[0] if chain else self.id
+
+    def top_number(self) -> int:
+        """The item number of the top-level item this item belongs to."""
+        return self._other(self.top_id()).number
 
     def tree(self) -> list[int]:
         """This item and all its descendants."""
@@ -137,7 +146,7 @@ class ItemContext:
                 other = self._other(other_id)
                 value = other.input_value(rest)
                 if value not in (None, "", []):
-                    out.append({"id": other_id, "item": other.row["title"] or other.row["request"], rest: value})
+                    out.append({"number": other.number, "item": other.row["title"] or other.row["request"], rest: value})
             return out
         if name == "impact":
             return effective_impact(row)

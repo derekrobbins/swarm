@@ -14,6 +14,7 @@ TOO_LARGE = {"result": {"spec": "Two files.", "small_enough": False, "size_reaso
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.write_central(profiles={"fake-web-search": {"default": {"pages": {PAGE: "Widgets  are\nblue on Tuesdays."}}}})
     folder = h.new()
     (folder / "notes.txt").write_text("line one\nthe answer is 42\nline three\n")

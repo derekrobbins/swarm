@@ -20,6 +20,7 @@ NO_CONFLICTS = {"main_code_conflicts": [], "inflight_code_conflicts": [], "infli
 @pytest.fixture
 def h(tmp_path, monkeypatch) -> Harness:
     h = Harness(tmp_path, monkeypatch)
+    h.occupy_first_ids()  # so item ids differ from item numbers
     h.new(verification=PASS)
     h.script.write(LEAF)
     return h
@@ -104,8 +105,8 @@ def test_in_flight_plans_that_conflict_are_sent_back_without_asking_and_resume_o
 
     # The conflict check saw the in-flight work, but neither the question nor itself.
     (check,) = h.runs(constraint, "find-conflicts")
-    assert f"id: {feature}" in check["inputs"]
-    assert f"id: {q}\n" not in check["inputs"] and f"id: {constraint}\n" not in check["inputs"]
+    assert f"number: {feature}" in check["inputs"]
+    assert f"number: {q}\n" not in check["inputs"] and f"number: {constraint}\n" not in check["inputs"]
 
     assert "ask-rework" not in h.path(constraint)
     assert h.path(constraint)[2:5] == ["conflicts", "send-back", "grill-arch"]
