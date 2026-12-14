@@ -419,6 +419,29 @@ def test_a_module_secret_must_name_its_source(h, tmp_path):
     assert "never the value itself" in h.cli("run", "--until-idle", expect=1)
 
 
+def test_a_key_written_twice_in_a_configuration_file_is_refused(h):
+    # As when the commented example is uncommented above the lines swarm init copied.
+    path = h.home / "config" / "config.yaml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + "\nmodels: {}\ndefault_model: null\n", encoding="utf-8")
+    out = h.cli("status", expect=1)
+    assert f"{path}: models is written twice (lines " in out
+
+
+def test_a_key_written_twice_in_a_nested_mapping_is_refused(h):
+    path = h.project_folder() / ".swarm" / "machine.yaml"
+    path.write_text("states:\n  expand:\n    requires: [no_kind]\n  expand:\n    requires: [has_kind]\n", encoding="utf-8")
+    out = h.cli("run", "--until-idle", expect=1)
+    assert f"{path}: expand is written twice (lines 2 and 4)" in out
+
+
+def test_a_merge_key_may_be_overridden_in_a_configuration_file(h):
+    path = h.project_folder() / ".swarm" / "config.yaml"
+    path.write_text("x-limits: &base {poll_interval: 0, depth_limit: 3}\n"
+                    "limits:\n  <<: *base\n  depth_limit: 4\n", encoding="utf-8")
+    h.cli("status")
+
+
 def test_an_invalid_requirement_is_refused_before_anything_runs(h):
     h.propose()
     h.write_project_config({"verification": PASS})

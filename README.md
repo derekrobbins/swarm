@@ -264,7 +264,8 @@ with `options: null`.
 The central configuration is the whole configuration: nothing lies under it, and a setting
 it leaves out is an error (ADR 0012). It is two files: `config.yaml`, and the state machine
 it names with `state_machine` (ADR 0015). Each key belongs to exactly one of them, and one
-that is in the wrong file is refused. Until it exists, every command except `swarm init`
+that is in the wrong file is refused, as is a key written twice in one mapping of any
+configuration file, which YAML would otherwise settle by keeping the last. Until it exists, every command except `swarm init`
 and `swarm module-test` refuses to run. A configuration file may also say what differs on
 one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
 over the same file's top-level settings, so change a setting it sets there. A project's
