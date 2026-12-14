@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    return Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    return Driver(tmp_path, monkeypatch)
 
 
 def test_new_project_has_a_repository_an_empty_configuration_and_agent_instructions(h):
@@ -65,10 +65,22 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     assert [r["skill"] for r in runs] == ["classify", "expand", "grill-arch", "grill", "record", "spec", "code", "review"]
     assert all(r["outcome"] == "ok" for r in runs)
     classify = runs[0]
-    assert classify["runs_on"] == "model" and classify["server"] == "gpu"
+    assert classify["runs_on"] == "fake-harness" and classify["server"] == "gpu"
     # A worker sees only the facts its skill declares.
     assert classify["inputs"] == "## request\n\nsay hello"
 
+
+
+def test_each_worker_runs_as_the_agent_its_state_names(h):
+    h.new()
+    h.script.write(LEAF)
+    h.propose("say hello")
+    h.run()
+    agents = {c["context"]["skill"]: c["options"].get("agent") for c in h.script.calls()}
+    assert agents == {
+        "classify": None, "expand": None, "grill-arch": "architect", "grill": "reviewer", "record": None,
+        "spec": "architect", "code": "coder", "review": "reviewer",
+    }
 
 @pytest.mark.parametrize("kind", ["feature", "bug", "project"])
 def test_every_kind_of_work_follows_the_same_machine_to_the_operators_merge(h, kind):

@@ -15,7 +15,7 @@ from swarm.errors import ConfigError, Stall
 from swarm.facts import Piece, create_children
 from swarm.items import ItemContext, item_label, item_ref
 from swarm.machine import route
-from swarm.modules.contracts import CODE_HOSTING
+from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL
 
 if TYPE_CHECKING:
     from swarm.engine import Transition
@@ -27,6 +27,8 @@ class Outcome(Enum):
 
 
 class Action(Protocol):
+    needs: tuple[str, ...]  # the module types it cannot run without
+
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None: ...
 
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome: ...
@@ -49,6 +51,8 @@ def _fact_settings(config: Config, where: str, settings: dict[str, Any], require
 class Wait:
     """Rest until one of the state's next states may be entered."""
 
+    needs: tuple[str, ...] = ()
+
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ())
 
@@ -61,6 +65,8 @@ class Wait:
 class SetFacts:
     """Set facts: `with: {name: value}`, where `{fact: other}` copies another fact and
     null clears one."""
+
+    needs: tuple[str, ...] = ()
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         if not settings:
@@ -83,6 +89,8 @@ class SetFacts:
 class RecordChange:
     """Record the item's branch against its integration branch: `{paths, diff}`."""
 
+    needs: tuple[str, ...] = (VERSION_CONTROL,)
+
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ("fact",))
 
@@ -93,6 +101,8 @@ class RecordChange:
 
 class Verify:
     """Run the project's verification command on the item's branch: `{passed, exit_code, output}`."""
+
+    needs: tuple[str, ...] = (VERSION_CONTROL,)
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ("fact",))
@@ -105,6 +115,8 @@ class Verify:
 class MergeBranch:
     """Merge the item's branch into its integration branch, then delete it. On a conflict,
     record the conflicting paths in `conflicts`; otherwise clear them and set `merged`."""
+
+    needs: tuple[str, ...] = (VERSION_CONTROL,)
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ("merged", "conflicts"))
@@ -129,6 +141,8 @@ class Publish:
     """Push the item's integration branch and open a pull request for it, recorded in
     `pull_request`, if Code Hosting is configured. Without it, there is nothing to do."""
 
+    needs: tuple[str, ...] = ()
+
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ("pull_request",))
 
@@ -148,6 +162,8 @@ class AwaitMerge:
     """Rest until the operator merges the item's integration branch into main, then set
     `merged`. Swarm never merges into main. With a `pull_request` fact recorded, Code
     Hosting says whether it is merged; otherwise Version Control does."""
+
+    needs: tuple[str, ...] = ()
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         _fact_settings(config, where, settings, ("merged",), ("pull_request",))
@@ -177,6 +193,8 @@ class SendBack:
     blocker, and starts afresh: its visit counts cleared and the optional `facts` set (null
     clears one). The blocker records the `items` fact, so requirements can tell it apart
     (`blockers_in: {via: ..., states: [...]}`)."""
+
+    needs: tuple[str, ...] = ()
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         unknown = sorted(set(settings) - {"items", "state", "facts"})
@@ -213,6 +231,8 @@ class CreateChildren:
     optional `kind` (otherwise as `via` creates them). `from` is a text list, each entry a
     child's request, or pieces, each a child's title and request with the facts it carries."""
 
+    needs: tuple[str, ...] = ()
+
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         facts = {k: v for k, v in settings.items() if k != "kind"}
         _fact_settings(config, where, facts, ("from", "via"))
@@ -239,6 +259,8 @@ def _piece(entry: Any) -> Piece:
 
 class Note:
     """Add `text` to the item's history, as an event of its own."""
+
+    needs: tuple[str, ...] = ()
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         if set(settings) != {"text"} or not isinstance(settings["text"], str) or not settings["text"].strip():

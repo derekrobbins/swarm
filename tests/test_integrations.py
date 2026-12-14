@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from harness import FAKES_DIR, LEAF, Harness
+from driver import FAKES_DIR, LEAF, Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    return Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    return Driver(tmp_path, monkeypatch)
 
 
 def test_with_code_hosting_there_is_one_pull_request_per_top_level_item_and_its_merge_finishes_the_item(h):
@@ -81,7 +81,7 @@ def test_swarm_behaves_identically_when_mirroring_fails(h):
     assert any(e["type"] == "mirror_failed" for e in h.history(item)["events"])
 
 
-def test_agent_workers_are_started_inside_the_sandbox_with_project_configuration_read_only(h):
+def test_harness_workers_are_started_inside_the_sandbox_with_project_configuration_read_only(h):
     h.write_central(modules={"sandbox": {"module": "fake-sandbox"}})
     folder = h.new(verification=PASS)
     h.script.write(LEAF)
@@ -95,11 +95,12 @@ def test_agent_workers_are_started_inside_the_sandbox_with_project_configuration
     assert f"--write={code['scratch']}" in prefix
     assert f"--ro={Path(code['working_copy']) / '.swarm'}" in prefix
     assert f"--ro={folder / '.swarm'}" in prefix
-    # The Agent module's own files (an extension it loads into the worker, say) may be installed
+    # The Harness module's own files (an extension it loads into the worker, say) may be installed
     # anywhere, the operator's home included, so the worker is shown the module's directory.
-    assert f"--ro={FAKES_DIR / 'fake-agent'}" in prefix
+    assert f"--ro={FAKES_DIR / 'fake-harness'}" in prefix
     classify = next(c for c in calls if c["context"]["skill"] == "classify")
-    assert "command_prefix" not in classify  # a direct model call starts no process
+    assert classify["command_prefix"][0] == prefix[0]  # a worker with no working copy is confined too
+    assert f"--write={classify['scratch']}" in classify["command_prefix"] and classify["working_copy"] == classify["scratch"]
 
 
 def test_without_a_sandbox_workers_still_get_only_their_declared_tools(h):

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from harness import LEAF, Harness, question
+from driver import LEAF, Driver, question
 
 PASS = f'"{sys.executable}" -c "pass"'
 DRAFT = [{"path": "AGENTS.md", "content": "Store every date in UTC.\n"}]
@@ -18,19 +18,19 @@ NO_CONFLICTS = {"main_code_conflicts": [], "inflight_code_conflicts": [], "infli
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.occupy_first_ids()  # so item ids differ from item numbers
     h.new(verification=PASS)
     h.script.write(LEAF)
     return h
 
 
-def _next_id(h: Harness) -> int:
+def _next_id(h: Driver) -> int:
     return len(h.items()) + 1
 
 
-def _constraint(h: Harness, kind: str = "constraint", **conflicts: Any) -> int:
+def _constraint(h: Driver, kind: str = "constraint", **conflicts: Any) -> int:
     """Propose a constraint whose conflict check finds `conflicts`."""
     cid = _next_id(h)
     h.script.add(f"classify#{cid}", {"result": {"kind": kind, "impact": 3, "title": "Dates in UTC"}})
@@ -43,7 +43,7 @@ def _constraint(h: Harness, kind: str = "constraint", **conflicts: Any) -> int:
     return cid
 
 
-def _in_flight_with_written_code(h: Harness) -> int:
+def _in_flight_with_written_code(h: Driver) -> int:
     """A feature that is implemented and waits for the operator to merge it into main."""
     _changes_each_time(h, _next_id(h))
     item = h.propose("say hello")
@@ -52,7 +52,7 @@ def _in_flight_with_written_code(h: Harness) -> int:
     return item
 
 
-def _in_flight_waiting_on_a_question(h: Harness) -> tuple[int, int]:
+def _in_flight_waiting_on_a_question(h: Driver) -> tuple[int, int]:
     """A feature still being refined: it waits for the operator to answer a question."""
     item = _next_id(h)
     _changes_each_time(h, item)
@@ -66,12 +66,12 @@ def _in_flight_waiting_on_a_question(h: Harness) -> tuple[int, int]:
     return item, q["number"]
 
 
-def _changes_each_time(h: Harness, item: int) -> None:
+def _changes_each_time(h: Driver, item: int) -> None:
     """The item's implementer writes something new each time it runs."""
     h.script.add(f"code#{item}", *[{"result": {"summary": f"v{n}"}, "files": {"hello.txt": f"hello {n}\n"}} for n in range(1, 4)])
 
 
-def _entered(h: Harness, item: int, state: str, nth: int = 1) -> str:
+def _entered(h: Driver, item: int, state: str, nth: int = 1) -> str:
     times = [e["at"] for e in h.history(item)["events"] if e["type"] == "transition" and e["to"] == state]
     return times[nth - 1]
 

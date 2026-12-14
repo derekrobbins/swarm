@@ -7,7 +7,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from swarm.config import Config, default_configuration, defaults_dir, deep_merge, validate_config
+from driver import DEFAULT_SET, included_configuration
+from swarm.config import Config, deep_merge, validate_config
 from swarm.db import Db
 from swarm.items import Lifecycle
 from swarm.project import ProjectContext
@@ -49,8 +50,9 @@ class StandInModules:
 
 
 def config(overrides: dict[str, Any]) -> Config:
-    """The default configuration with its state machine replaced by `overrides`."""
-    raw = default_configuration()
+    """The included configuration with its state machine replaced by `overrides`."""
+    raw = included_configuration()
+    raw.pop("platforms", None)
     for key in ("states", "facts", "commands"):
         raw[key] = {}
     raw["modules"]["sandbox"] = None
@@ -94,4 +96,4 @@ def git_module() -> Any:
     """The built-in Git module, for tests that need real working copies."""
     from swarm.modules.loader import load_module
 
-    return load_module(defaults_dir() / "modules" / "git")
+    return load_module(DEFAULT_SET / "modules" / "git")

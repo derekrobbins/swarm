@@ -1,0 +1,13 @@
+# The default set is a copy the operator owns, not a layer under their configuration
+
+Swarm's code is meant to hold no particular state, skill or module (ADR 0009). The default set already lived outside the `swarm` package, but it was still special: core named the `swarm_defaults` package to find it, and it was the bottom layer that every central configuration merged over. We decided that core knows nothing about any default set. The default set is its own distribution, and it ships the `swarm` command: a thin launcher that hands core its own directory as the included set. `swarm init` copies the included `config.yaml`, its skills and its harness's agents into the central configuration directory and opens the configuration in the operator's editor. Every other command refuses to run until a central configuration exists. From then on the copy is the complete root of the configuration. Each project's `.swarm/config.yaml` still merges over it, per state. Modules are not copied. The configuration names them by installed package (`package:swarm_defaults/modules`), because they are code behind versioned contracts and can be upgraded in place.
+
+## Considered Options
+
+- **Keep the default set as a layer, found by an entry point or a launcher**: rejected. Improvements to the default machine would reach operators automatically, but the defaults would stay special: an invisible file under the operator's own, which they read in site-packages and override but never edit.
+- **Copy only the configuration and refer back to the installed skills**: rejected. Skills are written against the states and facts that run them, so an upgraded skill could silently stop fitting a frozen configuration. The configuration, skills and agents are copied together as one consistent snapshot of the machine.
+- **Have the launcher pick an installed default set through a discovery mechanism such as an entry-point group**: rejected because core would still hold a rule that favours one set.
+
+## Consequences
+
+A new version of the default machine never reaches an operator who has already run `init`. The copy records which version of the included set it came from, and `swarm init --diff` shows what has changed upstream. Nothing is merged automatically. Because the operator's copy is the configuration they will read and edit, the included `config.yaml` is written as the worked example of the state machine, and explains each construct where it is first used. Defaults are no longer repeated in code: a setting the configuration leaves out is an error, not a value hidden in core. Someone with their own default set ships their own launcher.

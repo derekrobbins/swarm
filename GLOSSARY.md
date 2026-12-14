@@ -107,21 +107,25 @@ The mark that work is currently under way on an item. It is separate from the it
 _Avoid_: Lock, in-progress state, assignment
 
 **Skill**:
-A packaged set of instructions for one kind of job, with how its worker runs. Which facts the worker is shown and which it records are set by the state that runs the skill, not by the skill. A skill is never part of a module, and names the tools its worker needs without reference to any particular agent.
-_Avoid_: Prompt, role, agent definition
+A packaged set of instructions for one kind of job, with how its worker runs. Which facts the worker is shown and which it records are set by the state that runs the skill, not by the skill. A skill is never part of a module, and names the tools its worker needs without reference to any particular harness.
+_Avoid_: Prompt, role, agent (as a synonym)
+
+**Agent**:
+An execution persona that a harness runs. A harness worker runs as one agent, and may dispatch others as subagents within its own session. Agents belong to a harness's configuration, not to the state machine or to a skill.
+_Avoid_: Persona, worker (as a synonym), assistant
 
 **Command**:
 Something the operator does to items through the state machine: creating an item in a state, answering an item that waits for them by recording a fact on it, or moving an item to a state. Commands are defined by the state machine, like its states; only commands about Swarm itself, such as clearing a stalled item, are built in.
 _Avoid_: Action, operation
 
 **Tool**:
-An ability granted to a worker, such as reading files, editing files, running commands or searching the web, named independently of any particular agent.
+An ability granted to a worker, such as reading files, editing files, running commands or searching the web, named independently of any particular harness.
 _Avoid_: Capability, permission, function
 
 ### Actors
 
 **Worker**:
-One narrow job on one item, carried out either by an agent session or by a single model call, which ends when the job does. Workers are kept as small as possible so that less capable models stay focused.
+One narrow job on one item, carried out by a harness session, which ends when the job does. Workers are kept as small as possible so that less capable models stay focused.
 _Avoid_: Agent (as a synonym), session, bot
 
 **Model server**:
@@ -177,7 +181,7 @@ _Avoid_: Documentation, write-up
 ### Modules
 
 **Module type**:
-A capability Swarm relies on, such as Version Control or Agent. Some module types are required for Swarm to run; others are optional.
+A capability Swarm relies on, such as Version Control or Harness. Version Control is required by every state machine; any other module type is required only when the state machine uses it.
 _Avoid_: Plugin type, interface, service
 
 **Module**:
@@ -189,27 +193,23 @@ A named set of settings for a module, held in the central configuration. A proje
 _Avoid_: Override, environment, account
 
 **Version Control**:
-The required module type for keeping a repository's history locally: creating it, branching, committing and merging.
+The always-required module type for keeping a repository's history locally: creating it, branching, committing and merging.
 _Avoid_: Git (as a synonym), source control
 
 **Code Hosting**:
 The optional module type for publishing a repository remotely and proposing changes to it as pull requests.
 _Avoid_: GitHub (as a synonym), forge, remote
 
-**Agent**:
-The required module type for running a worker as a tool-using session inside a working copy of the repository.
-_Avoid_: Worker (as a synonym), assistant
-
-**Model**:
-The required module type for running a worker as a single model call that returns a structured result, for jobs that need no access to the repository.
-_Avoid_: LLM, completion
+**Harness**:
+The module type that runs every worker, as a session with the tools its skill allows, such as Pi. Required when the state machine runs any skill.
+_Avoid_: Agent (for the module type), worker (as a synonym), assistant
 
 **Web Search**:
-The required module type that lets research workers search the web and fetch pages.
+The module type that lets workers search the web and fetch pages. Required when any worker is given the web search tool.
 _Avoid_: Browser, internet access
 
 **Sandbox**:
-The optional module type that confines an agent worker to its own working copy, hiding the rest of the operator's files.
+The optional module type that confines a harness worker to its own working copy, hiding the rest of the operator's files.
 _Avoid_: Container, jail, isolation
 
 **Issue Tracking**:
@@ -219,3 +219,13 @@ _Avoid_: Tickets, backlog
 **Project Management**:
 The optional module type for mirroring items and their states outward onto a board.
 _Avoid_: Board, kanban
+
+### Configuration
+
+**Central configuration**:
+The operator's own complete configuration, kept in the central configuration directory. Nothing lies under it; a project's configuration merges over it, state by state.
+_Avoid_: Global config, base configuration, user config
+
+**Included configuration**:
+The configuration that ships with Swarm, which `swarm init` copies to become the operator's central configuration. Once copied, the copy is the operator's and the included configuration no longer applies.
+_Avoid_: Default set, defaults, defaults layer

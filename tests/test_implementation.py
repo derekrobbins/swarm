@@ -6,14 +6,14 @@ import sys
 
 import pytest
 
-from harness import LEAF, Harness
+from driver import LEAF, Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.occupy_first_ids()  # so item ids differ from item numbers
     h.new()
     return h
@@ -71,7 +71,7 @@ def test_tools_are_limited_to_what_each_skill_declares(h):
     for read_only in ("grill-arch", "grill", "spec", "review"):
         assert tools[read_only] == ["read_files"], read_only
     for model_call in ("classify", "expand"):
-        assert tools[model_call] is None, model_call  # a direct model call has no tools
+        assert tools[model_call] == [], model_call  # a worker with no working copy has no tools
 
 
 def test_a_change_touching_project_configuration_is_rejected(h):
@@ -98,7 +98,7 @@ def test_a_dead_code_workers_edits_are_discarded_and_the_work_retried_from_scrat
 
 def test_a_leaf_that_no_longer_merges_cleanly_goes_back_to_code(h):
     h.write_project_config({"verification": PASS})
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid"}, "gpu2": {"url": "http://b.invalid"}},
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1}, "gpu2": {"url": "http://b.invalid", "slots": 1}},
                     models={"m": {"id": "fake", "servers": ["gpu", "gpu2"], "context_window": 8192}})
     children = {"result": {"children": [
         {"title": "one", "description": "one", "blockers": []},

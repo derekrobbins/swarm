@@ -2,6 +2,12 @@ version = 1
 revision = 5
 requires-python = ">=3.13"
 
+[manifest]
+members = [
+    "swarm",
+    "swarm-defaults",
+]
+
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -346,6 +352,7 @@ dependencies = [
 dev = [
     { name = "pyright" },
     { name = "pytest" },
+    { name = "swarm-defaults" },
 ]
 
 [package.metadata]
@@ -361,7 +368,19 @@ requires-dist = [
 dev = [
     { name = "pyright", specifier = ">=1.1.380" },
     { name = "pytest", specifier = ">=8.3" },
+    { name = "swarm-defaults", editable = "defaults" },
 ]
+
+[[package]]
+name = "swarm-defaults"
+version = "0.1.0"
+source = { editable = "defaults" }
+dependencies = [
+    { name = "swarm" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "swarm", editable = "." }]
 
 [[package]]
 name = "typing-extensions"

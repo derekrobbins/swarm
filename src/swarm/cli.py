@@ -10,6 +10,7 @@ from typing import Any
 from swarm.app import Swarm
 from swarm.config import BUILTIN_COMMANDS, CommandDef, load_config
 from swarm.errors import SwarmError
+from swarm.init import Included, diff, init, open_in_editor
 from swarm.items import item_ref
 from swarm.paths import default_paths
 
@@ -18,16 +19,25 @@ ITEM_HELP = "<project>#<number>, or just the number inside the project's folder"
 
 
 def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
-    """The commands the central configuration defines, and why there are none if it is broken."""
+    """The commands the central configuration defines, and why there are none if it is missing
+    or broken. Only init and module-test run without one, so nothing that goes wrong loading it
+    may stop them: init is how a broken configuration is repaired."""
     try:
         return load_config(default_paths().config_file).commands, None
     except SwarmError as e:
         return {}, str(e)
+    except Exception as e:  # a configuration malformed in a way not yet refused by name
+        return {}, f"could not load the configuration: {type(e).__name__}: {e}"
 
 
 def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="swarm", description="Manage agentic workers through a software development workflow.")
     sub = p.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("init", help="copy the included configuration into the central configuration directory and open it")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--force", action="store_true", help="replace the included files already copied; keep any others")
+    g.add_argument("--diff", action="store_true", help="show what the installed included configuration changes in your copy")
 
     s = sub.add_parser("new", help="create and register a project")
     s.add_argument("name")
@@ -142,7 +152,19 @@ def _parse_unlisted(argv: list[str]) -> argparse.Namespace:
                               text=args.text or args.words, option=args.option)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _init(args: argparse.Namespace, included: Included | None) -> int:
+    paths = default_paths()
+    try:
+        print(diff(paths, included) if args.diff else init(paths, included, force=args.force, open_editor=open_in_editor))
+    except SwarmError as e:
+        print(f"swarm: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(argv: list[str] | None = None, included: Included | None = None) -> int:
+    """The swarm command. `included` is the configuration `swarm init` copies, when whatever
+    launched Swarm has one."""
     argv = sys.argv[1:] if argv is None else argv
     commands, config_error = _configured_commands()
     listed = {*commands, *BUILTIN_COMMANDS}
@@ -150,10 +172,15 @@ def main(argv: list[str] | None = None) -> int:
         args = _parse_unlisted(argv)
     else:
         args = _parser(commands).parse_args(argv)
+    if args.command == "init":
+        return _init(args, included)
     if args.command == "module-test":
         from swarm.modules.testing import run_module_tests
 
         return run_module_tests(args.path, args.pytest_args)
+    if config_error:
+        print(f"swarm: {config_error}", file=sys.stderr)
+        return 1
     swarm: Swarm | None = None
     try:
         swarm = Swarm()
@@ -165,8 +192,6 @@ def main(argv: list[str] | None = None) -> int:
             case "new":
                 r = swarm.new_project(args.name)
                 print(f"Created project {r['name']} in {r['folder']}")
-                if config_error:
-                    print(f"swarm: note: {config_error}", file=sys.stderr)
             case "remove":
                 if not args.yes and not _confirm_remove(swarm, args.name, args.delete_folder):
                     print("swarm: nothing removed", file=sys.stderr)

@@ -4,6 +4,7 @@ model server it takes, the run history it leaves, and the tools it is lent."""
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,20 +18,20 @@ from bench import MACHINE, Bench, git_module
 from swarm.bridge import ToolBridge
 from swarm.errors import Stall
 from swarm.items import ItemContext
-from swarm.modules.contracts import AGENT, MODEL, VERSION_CONTROL, WEB_SEARCH
+from swarm.modules.contracts import HARNESS, VERSION_CONTROL, WEB_SEARCH
 from swarm.paths import Paths
 from swarm.servers import ServerPool
 from swarm.skills import Skill
 from swarm.workers import Workers, first_servers
 
-JUDGE = Skill(name="judge", path=Path("judge.md"), runs_on="model", instructions="Judge it.", tools=[],
+JUDGE = Skill(name="judge", path=Path("judge.md"), instructions="Judge it.", tools=[],
               time_limit=0.3, working_copy="none")
-LOOK = Skill(name="look", path=Path("look.md"), runs_on="agent", instructions="Look it up.", tools=["search_web"],
+LOOK = Skill(name="look", path=Path("look.md"), instructions="Look it up.", tools=["search_web"],
              time_limit=10, working_copy="base")
 
 MACHINE_WITH_WORK: dict[str, Any] = {
     **MACHINE,
-    "model_servers": {"gpu": {"url": "http://gpu.invalid/v1"}},
+    "model_servers": {"gpu": {"url": "http://gpu.invalid/v1", "slots": 1}},
     "models": {"m": {"id": "m-1", "servers": ["gpu"], "context_window": 8192}},
     "default_model": "m",
     "limits": {"worker_retries": 1, "validation_retries": 1, "time_limit_grace": 0.1},
@@ -46,7 +47,7 @@ GOOD = {"ok": True, "result": {"notes": "fine"}, "log": "thought about it"}
 
 
 class Scripted:
-    """A Model or Agent stand-in that gives its replies in order, repeating the last. A reply
+    """A Harness stand-in that gives its replies in order, repeating the last. A reply
     may be a function of the request."""
 
     def __init__(self, *replies: Any):
@@ -72,8 +73,8 @@ class Shared:
 
 
 class Setup:
-    def __init__(self, tmp_path: Path, **modules: Any):
-        self.bench = Bench(tmp_path, MACHINE_WITH_WORK, modules=modules, skills={"judge": JUDGE, "look": LOOK})
+    def __init__(self, tmp_path: Path, machine: dict[str, Any] = MACHINE_WITH_WORK, **modules: Any):
+        self.bench = Bench(tmp_path, machine, modules=modules, skills={"judge": JUDGE, "look": LOOK})
         paths = Paths(config_dir=tmp_path / "config", data_dir=tmp_path / "data")
         paths.ensure()
         self.shared = Shared(pool=ServerPool(self.bench.project.config.model_servers), paths=paths)
@@ -93,9 +94,9 @@ class Setup:
         return self.bench.db.facts(self.item)
 
 
-def setup_with_model(tmp_path: Path, *replies: Any) -> tuple[Setup, Scripted]:
+def setup_with_model(tmp_path: Path, *replies: Any, machine: dict[str, Any] = MACHINE_WITH_WORK) -> tuple[Setup, Scripted]:
     model = Scripted(*replies)
-    return Setup(tmp_path, **{MODEL: model}), model
+    return Setup(tmp_path, machine, **{HARNESS: model}), model
 
 
 def test_a_valid_result_is_recorded_and_the_run_is_kept(tmp_path):
@@ -103,7 +104,7 @@ def test_a_valid_result_is_recorded_and_the_run_is_kept(tmp_path):
     s.run()
     assert s.facts == {"notes": "fine"}
     (run,) = s.runs()
-    assert (run["skill"], run["runs_on"], run["outcome"], run["attempt"]) == ("judge", "model", "ok", 1)
+    assert (run["skill"], run["runs_on"], run["outcome"], run["attempt"]) == ("judge", "pi", "ok", 1)
     assert (run["model"], run["server"], run["log"]) == ("m", "gpu", "thought about it")
     (request,) = model.requests
     assert request["instructions"] == "Judge it." and "is it fine?" in request["inputs"]
@@ -154,7 +155,7 @@ def test_a_module_that_returns_no_result_is_a_failed_worker(tmp_path):
     assert [(r["outcome"], r["error"]) for r in s.runs()] == [("failed", "the module returned no result"), ("ok", None)]
 
 
-def test_swarm_ends_a_model_call_that_outlives_its_time_limit(tmp_path):
+def test_swarm_ends_a_worker_that_outlives_its_time_limit(tmp_path):
     def slow(request):
         time.sleep(1.5)
         return GOOD
@@ -203,7 +204,69 @@ def test_the_orchestrator_can_ask_which_servers_a_states_first_worker_needs(tmp_
     assert first_servers(s.bench.project, "start") is None
 
 
-# Agent workers
+# A step's models
+
+TWO_MODELS: dict[str, Any] = {
+    **MACHINE_WITH_WORK,
+    "model_servers": {"a": {"url": "http://a.invalid/v1", "slots": 1}, "b": {"url": "http://b.invalid/v1", "slots": 1}},
+    "models": {"big": {"id": "big-1", "servers": ["a"], "context_window": 65536},
+               "small": {"id": "small-1", "servers": ["b"], "context_window": 8192}},
+    "default_model": "big",
+    "states": {
+        **MACHINE_WITH_WORK["states"],
+        "start": {**MACHINE_WITH_WORK["states"]["start"], "models": ["big", "small"]},
+    },
+}
+
+
+def test_a_step_runs_on_the_first_of_its_models_with_a_free_slot(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert s.shared.pool.try_acquire(["a"]) == "a"
+    s.run()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert harness.requests[0]["model"]["id"] == "small-1"
+
+
+def test_a_step_prefers_the_first_of_its_models_when_both_are_free(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    s.run()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("big", "a")
+
+
+def test_a_step_whose_models_are_all_busy_waits_for_the_first_freed_and_uses_the_model_it_serves(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert s.shared.pool.try_acquire(["a"]) == "a" and s.shared.pool.try_acquire(["b"]) == "b"
+    worker = threading.Thread(target=s.run, daemon=True)
+    worker.start()
+    time.sleep(0.3)
+    assert worker.is_alive() and harness.requests == []  # waiting for a slot
+    s.shared.pool.release("b")
+    worker.join(5)
+    assert not worker.is_alive()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert harness.requests[0]["model"]["id"] == "small-1"
+
+
+def test_a_lease_on_any_of_a_steps_models_serves_its_first_worker(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    lease = s.shared.pool.try_acquire(["b"])
+    workers = s.workers(lease=lease)
+    workers.run(s.bench.project.state("start").work()[0])
+    workers.release()
+    (run,) = s.runs()
+    assert (run["model"], run["server"]) == ("small", "b")
+    assert s.shared.pool.try_acquire(["b"]) == "b" and s.shared.pool.try_acquire(["a"]) == "a"
+
+
+def test_the_first_servers_of_a_step_with_several_models_are_theirs_in_order(tmp_path):
+    s, _ = setup_with_model(tmp_path, GOOD, machine=TWO_MODELS)
+    assert first_servers(s.bench.project, "start") == ["a", "b"]
+
+
+# Harness workers
 
 
 class Web:
@@ -226,7 +289,7 @@ def _call_bridge(bridge: dict[str, Any], name: str, args: dict[str, Any]) -> tup
         return e.code, json.loads(e.read())
 
 
-def test_an_agent_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
+def test_a_harness_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
     seen: dict[str, Any] = {}
 
     def look(request):
@@ -237,7 +300,7 @@ def test_an_agent_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
         return GOOD
 
     git = git_module()
-    s = Setup(tmp_path, **{AGENT: Scripted(look), WEB_SEARCH: Web(), VERSION_CONTROL: git})
+    s = Setup(tmp_path, **{HARNESS: Scripted(look), WEB_SEARCH: Web(), VERSION_CONTROL: git})
     git.create_repository(s.bench.project.repository_path)
     s.shared.bridge = ToolBridge()
     try:
@@ -255,3 +318,11 @@ def test_an_agent_worker_reaches_its_bridged_tools_only_while_it_runs(tmp_path):
         assert not Path(request["working_copy"]).exists()
     finally:
         s.shared.bridge.close()
+
+
+def test_a_skill_without_a_working_copy_runs_through_the_harness_in_its_scratch_directory(tmp_path):
+    s, harness = setup_with_model(tmp_path, GOOD)
+    s.run()
+    (request,) = harness.requests
+    assert request["working_copy"] == request["scratch"] and Path(request["scratch"]).is_dir()
+    assert request["tools"] == [] and request["bridged_tools"] == [] and request["tool_bridge"] is None

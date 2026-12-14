@@ -1,0 +1,19 @@
+name: fake-harness
+version: 1.0.0
+description: Scripted Harness for testing Swarm without a model.
+provides:
+  harness: 1
+entry: fake_harness.py:create
+settings:
+  script:
+    type: string
+    required: true
+    description: Directory holding script.json.
+  agents:
+    type: list
+    default: []
+    description: The agent names an option may choose; any name is accepted when this is empty.
+options:
+  agent:
+    type: string
+    description: The agent the worker runs as.

@@ -1,0 +1,30 @@
+name: pi
+version: 1.0.0
+description: Harness workers as one-shot, non-interactive Pi processes (facts read from Pi 1.10.0).
+provides:
+  harness: 1
+entry: pi_module.py:create
+settings:
+  command:
+    type: list
+    default: [pi]
+    description: The command that starts Pi. On Windows Pi also needs a bash such as Git Bash.
+  extra_args:
+    type: list
+    default: []
+    description: Arguments added to every Pi command line.
+  max_output_tokens:
+    type: integer
+    default: 16384
+  agents:
+    type: path
+    description: >-
+      The directory holding the agents a worker may run as, one <name>.md file each, usually
+      "{config_dir}/modules/pi/agents". Without it a step may name no agent.
+options:
+  agent:
+    type: string
+    description: >-
+      The agent a worker runs as: the name of its file in the agents directory, without .md.
+      Without one the worker runs with the skill's instructions alone.
+tests: tests

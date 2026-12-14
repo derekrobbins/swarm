@@ -10,39 +10,31 @@ from pathlib import Path
 from typing import Any
 
 from swarm.environment import worker_environment
-from swarm.modules.contracts import AgentRequest, MirroredItem, ModelRequest
+from swarm.modules.contracts import HarnessRequest, MirroredItem
 
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False,
 }
 
 
-def model_request(url: str = "http://127.0.0.1:9/v1", **changes: Any) -> ModelRequest:
-    """A Model request asking for {"answer": ...} from the model server at url."""
-    request: ModelRequest = {
-        "run_id": "1",
-        "context": {"skill": "contract", "item_number": 1, "project": "contract", "state": "contract"},
-        "instructions": "Answer the question.",
-        "inputs": "## request\n\nWhat is the answer?",
-        "feedback": None,
-        "schema": ANSWER_SCHEMA,
-        "time_limit": 10,
-        "server": {"url": url, "api_key": None},
-        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
-    }
-    return {**request, **changes}  # type: ignore[typeddict-item]
-
-
-def agent_request(tmp_path: Path, **changes: Any) -> AgentRequest:
-    """An Agent request asking for {"answer": ...}, in a working copy under tmp_path whose
+def harness_request(tmp_path: Path, **changes: Any) -> HarnessRequest:
+    """A Harness request asking for {"answer": ...}, in a working copy under tmp_path whose
     README.md holds the answer."""
     wc = tmp_path / "wc"
     wc.mkdir(exist_ok=True)
     (wc / "README.md").write_text("The answer is 42.\n", encoding="utf-8")
     scratch = tmp_path / "scratch"
     scratch.mkdir(exist_ok=True)
-    request: AgentRequest = {
-        **model_request(instructions="Read README.md and report the answer.", time_limit=30.0),
+    request: HarnessRequest = {
+        "run_id": "1",
+        "context": {"skill": "contract", "item_number": 1, "project": "contract", "state": "contract"},
+        "instructions": "Read README.md and report the answer.",
+        "inputs": "## request\n\nWhat is the answer?",
+        "feedback": None,
+        "schema": ANSWER_SCHEMA,
+        "time_limit": 30.0,
+        "server": {"url": "http://127.0.0.1:9/v1", "api_key": None},
+        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
         "tools": ["read_files"],
         "bridged_tools": [],
         "tool_bridge": None,
@@ -50,6 +42,7 @@ def agent_request(tmp_path: Path, **changes: Any) -> AgentRequest:
         "scratch": str(scratch),
         "command_prefix": [],
         "environment": worker_environment([]),
+        "options": {},
     }
     return {**request, **changes}  # type: ignore[typeddict-item]
 

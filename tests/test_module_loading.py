@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import bench
-from swarm.config import defaults_dir
+from driver import DEFAULT_SET
 from swarm.errors import ModuleError
 from swarm.modules.loader import discover, load_module
 from swarm.modules.registry import ModuleLibrary, ProjectModules
@@ -92,6 +92,10 @@ def test_a_refused_module_runs_none_of_its_code(tmp_path):
     ({"provides": {}}, "must provide at least one module type"),
     ({"entry": "create"}, "entry must look like 'file.py:factory'"),
     ({"colour": "red"}, "invalid manifest"),
+    ({"options": {"key": {"type": "secret"}}}, "an option is written in a configuration file, so it cannot be a secret: key"),
+    ({"options": {"notes": {"type": "path"}}}, "an option is given to the module as written, so it cannot be a path: notes"),
+    ({"options": {"agent": {"type": "string", "default": "x"}}},
+     "an option is given to the module as written, so it has no default: agent"),
 ])
 def test_a_manifest_that_is_not_in_the_standard_format_is_refused(tmp_path, manifest, message):
     directory = write_module(tmp_path)
@@ -104,6 +108,33 @@ def test_a_manifest_that_is_not_in_the_standard_format_is_refused(tmp_path, mani
 def test_a_directory_without_a_manifest_is_not_a_module(tmp_path):
     with pytest.raises(ModuleError, match="no module.yaml"):
         load_module(tmp_path, {})
+
+
+PATHS = {"agents": {"type": "path"}, "cache": {"type": "path"}, "fixed": {"type": "path", "default": "/srv/fixed"}}
+
+
+def test_a_path_setting_is_resolved_against_the_central_configuration_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    write_module(tmp_path / "mods", settings=PATHS)
+    library = ModuleLibrary([tmp_path / "mods"], config_dir=tmp_path / "config")
+    profile = {"agents": "{config_dir}/modules/sample/agents", "cache": "~/cache"}
+    settings = library.instance("sample", "default", {"sample": {"default": profile}})
+    assert settings == {
+        "agents": str(tmp_path / "config" / "modules" / "sample" / "agents"),
+        "cache": str(tmp_path / "home" / "cache"),
+        "fixed": "/srv/fixed",
+    }
+
+
+@pytest.mark.parametrize("value, config_dir, message", [
+    ("{project}/agents", "config", "setting 'agents' names a place Swarm does not know here; it may name {config_dir}"),
+    ("{config_dir}/agents", None, "setting 'agents' names a place Swarm does not know here; no central configuration"),
+])
+def test_a_path_setting_naming_a_place_swarm_does_not_know_is_refused(tmp_path, value, config_dir, message):
+    directory = write_module(tmp_path, settings=PATHS)
+    with pytest.raises(ModuleError) as e:
+        load_module(directory, {"agents": value}, config_dir=config_dir and tmp_path / config_dir)
+    assert message in str(e.value)
 
 
 def test_two_modules_with_one_name_in_different_places_each_run_their_own_code(tmp_path):
@@ -159,6 +190,6 @@ def test_a_profile_must_be_in_the_central_configuration_unless_it_is_the_default
 
 def test_a_module_may_only_be_chosen_for_a_module_type_it_provides(tmp_path):
     write_module(tmp_path)
-    config = bench.config({"modules": {"agent": {"module": "sample"}}})
-    with pytest.raises(ModuleError, match="module 'sample' is configured for agent but does not provide it"):
-        ProjectModules(ModuleLibrary([defaults_dir() / "modules", tmp_path]), config)
+    config = bench.config({"modules": {"harness": {"module": "sample"}}})
+    with pytest.raises(ModuleError, match="module 'sample' is configured for harness but does not provide it"):
+        ProjectModules(ModuleLibrary([DEFAULT_SET / "modules", tmp_path]), config)

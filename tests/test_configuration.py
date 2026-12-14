@@ -2,39 +2,43 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import textwrap
 from pathlib import Path
+from typing import get_args
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
-from harness import LEAF, Harness
-from swarm.config import default_configuration, defaults_dir
+from driver import INCLUDED, LEAF, Driver, included_configuration
+from swarm.config import Limits, ModelServer
 
 PASS = f'"{sys.executable}" -c "pass"'
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.new(verification=PASS)
     return h
 
 
-def _calls(h: Harness, skill: str) -> list[dict]:
+def _calls(h: Driver, skill: str) -> list[dict]:
     return [c for c in h.script.calls() if c["context"]["skill"] == skill]
 
 
 CUSTOM_TRIAGE = textwrap.dedent("""\
     ---
-    runs_on: model
+    working_copy: none
+    time_limit: 120
     ---
     Triage the request and reply to it.
     """)
 
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
-    defaults = default_configuration()
+    defaults = included_configuration()
     h.write_project_config({
         "verification": PASS,
         "kinds": ["inquiry", "chore"],
@@ -71,8 +75,44 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
     assert "configures no 'propose' command" in h.cli("propose", "app", "x", expect=1)
 
 
+def _one_skill_machine(h, skill_text: str, **extra) -> None:
+    defaults = included_configuration()
+    h.write_project_config({
+        "verification": PASS,
+        "facts": {**{f: None for f in defaults["facts"]}, "reply": {"type": "text", "description": "The reply."}},
+        "commands": {**{c: None for c in defaults["commands"]}, "ask": {"help": "ask", "create": {"state": "inbox"}}},
+        "states": {**{s: None for s in defaults["states"]},
+                   "inbox": {"skill": "triage", "reads": ["request"], "writes": ["reply"], "next": ["done"],
+                             "requires": [{"no_fact": "reply"}]},
+                   "done": {"requires": [{"has_fact": "reply"}]}},
+        **extra,
+    })
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "triage", skill_text)
+
+
+def test_a_machine_with_no_web_research_runs_without_web_search(h):
+    _one_skill_machine(h, CUSTOM_TRIAGE, modules={"web_search": None})
+    h.script.write({"triage": [{"result": {"reply": "T"}}]})
+    q = int(h.cli("ask", "app", "hello").split("#")[1])
+    h.run()
+    assert h.path(q) == ["inbox", "done"]
+
+
+def test_a_skill_with_search_web_requires_web_search(h):
+    with_tool = CUSTOM_TRIAGE.replace("time_limit: 120", "time_limit: 120\ntools: [search_web]")
+    _one_skill_machine(h, with_tool, modules={"web_search": None})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "module type web_search is required by skill" in out
+
+
+def test_version_control_is_required_by_every_machine(h):
+    _one_skill_machine(h, CUSTOM_TRIAGE, modules={"version_control": None})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "module type version_control is required" in out
+
+
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
-    strict = (defaults_dir() / "skills" / "review.md").read_text()
+    strict = (INCLUDED.config / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
     h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
     h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
@@ -95,7 +135,7 @@ def test_a_configuration_change_takes_effect_when_saved_without_merging_anything
 
 
 def test_skills_are_overridden_centrally_and_then_per_project(h):
-    shipped = (defaults_dir() / "skills" / "classify.md").read_text()
+    shipped = (INCLUDED.config / "skills" / "classify.md").read_text()
     h.write_skill(h.home / "config" / "skills", "classify", shipped.replace("You classify", "CENTRAL classify"))
     h.script.write(LEAF)
     h.propose("a")
@@ -122,16 +162,115 @@ def test_each_skill_can_use_its_own_model_with_its_declared_context_window(h):
     assert h.runs(item, "classify")[0]["model"] == "small"
 
 
+def test_a_steps_models_outrank_the_skills_setting_which_outranks_the_default_model(h):
+    h.write_central(
+        models={"big": {"id": "big-model", "servers": ["gpu"], "context_window": 65536, "thinking": "high"},
+                "small": {"id": "small-model", "servers": ["gpu"], "context_window": 8192},
+                "tiny": {"id": "tiny-model", "servers": ["gpu"], "context_window": 4096}},
+        default_model="big",
+        skills={"classify": {"model": "small", "thinking": "medium"}, "expand": {"model": "small", "thinking": "off"}},
+    )
+    # The one-step shorthand carries a state's models (one name is a list of one) and thinking.
+    h.write_project_config({"verification": PASS, "states": {"classify": {"models": "tiny", "thinking": "low"}}})
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["model"] == {"id": "tiny-model", "context_window": 4096, "thinking": "low"}
+    assert _calls(h, "expand")[0]["model"] == {"id": "small-model", "context_window": 8192, "thinking": "off"}
+    assert _calls(h, "spec")[0]["model"] == {"id": "big-model", "context_window": 65536, "thinking": "high"}
+    assert [h.runs(item, s)[0]["model"] for s in ("classify", "expand", "spec")] == ["tiny", "small", "big"]
+
+
+def test_a_step_naming_an_undeclared_model_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"expand": {"steps": [
+        {"skill": "expand", "reads": ["request"], "writes": ["description", "research_requests"], "models": ["m", "huge"]},
+    ]}}})
+    out = h.cli("propose", "app", "x", expect=1)
+    assert "'huge'" in out and "not a declared model" in out
+
+
+@pytest.mark.parametrize("key", ["model: m", "thinking: high"])
+def test_a_skill_naming_its_model_is_refused(h, key):
+    skill = f"---\n{key}\nworking_copy: none\ntime_limit: 60\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "a skill does not choose its model; set models/thinking on the step or under skills: in the configuration" in out
+
+
+def test_a_skill_must_give_its_time_limit(h):
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\nworking_copy: none\n---\nGo.\n")
+    assert "time_limit" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_limit_left_out_of_the_configuration_is_refused():
+    limits = dict(included_configuration()["limits"])
+    del limits["visit_limit"]
+    with pytest.raises(ValidationError, match="visit_limit"):
+        Limits.model_validate(limits)
+
+
+UPGRADE_ROUTE = ("the central configuration is now the whole configuration. Move this file aside, run `swarm init` "
+                 "to copy the included configuration, then re-apply your own settings (such as model_servers, models, "
+                 "default_model, modules and profiles) to the new copy")
+
+
+def test_nothing_lies_under_the_central_configuration(h):
+    central = h.home / "config" / "config.yaml"
+    del h.central["states"]
+    del h.central["facts"]
+    h.write_central()
+    out = h.cli("status", expect=1)
+    assert out.strip() == f"swarm: {central} lacks facts, states: {UPGRADE_ROUTE}"
+    h.write_central(states=included_configuration()["states"], facts=included_configuration()["facts"])
+    del h.central["limits"]["visit_limit"]
+    h.write_central()
+    out = h.cli("status", expect=1)
+    assert "is invalid" in out and "visit_limit" in out
+
+
+def test_a_central_file_from_an_earlier_swarm_says_how_to_upgrade_in_one_message(h):
+    central = h.home / "config" / "config.yaml"
+    central.write_text(textwrap.dedent("""\
+        projects_dir: ~/projects
+        model_servers:
+          desk: {url: http://desk.local:8080/v1}
+        models:
+          qwen: {id: qwen4-35b-a3b, servers: [desk], context_window: 32768}
+        default_model: qwen
+        modules:
+          agent: {module: pi}
+          model: {module: openai}
+        profiles: {}
+        """), encoding="utf-8")
+    out = h.cli("status", expect=1)
+    missing = "commands, facts, kinds, limits, module_sources, skill_sources, skills, states, verification, worker_environment"
+    assert out.strip() == f"swarm: {central} lacks {missing}: {UPGRADE_ROUTE}"
+
+
+def test_without_a_configuration_every_command_but_init_says_to_run_init(h):
+    central = h.home / "config" / "config.yaml"
+    central.unlink()
+    said = f"swarm: no configuration at {central}; run `swarm init` to start from the included one"
+    for command in (["status"], ["new", "other"], ["propose", "app", "say hello"]):
+        assert said in h.cli(*command, expect=1)
+    assert not h.project_folder("other").exists()
+
+
+def test_a_model_server_must_say_how_many_slots_it_has():
+    with pytest.raises(ValidationError, match="slots"):
+        ModelServer.model_validate({"url": "http://a.invalid"})
+
+
 def test_a_model_servers_key_comes_from_where_the_configuration_names_and_never_from_the_file(h, monkeypatch):
     monkeypatch.setenv("GPU_KEY", "sekrit")
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"env": "GPU_KEY"}}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": {"env": "GPU_KEY"}}})
     h.script.write(LEAF)
     h.propose()
     h.run()
     assert _calls(h, "classify")[0]["server"] == {"url": "http://a.invalid", "api_key": "sekrit"}
     assert "sekrit" not in (h.home / "config" / "config.yaml").read_text()
 
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": "sekrit"}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": "sekrit"}})
     assert "never the key itself" in h.cli("run", "--until-idle", expect=1)
 
 
@@ -195,7 +334,8 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
     h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"web_search": {"module": "tickets"}})
     skill = textwrap.dedent("""\
         ---
-        runs_on: agent
+        working_copy: base
+        time_limit: 600
         tools: [read_files, lookup_ticket]
         ---
         Label the item.
@@ -214,20 +354,21 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nruns_on: agent\ntools: [teleport]\n---\nGo.\n"
+    skill = "---\nworking_copy: base\ntime_limit: 60\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
 
 def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, settings: dict | None = None,
             requires: list[str] | None = None, checks: list | None = None, tools: list | None = None,
-            code: str | None = None) -> Path:
+            code: str | None = None, options: dict | None = None) -> Path:
     import yaml
 
     d = tmp_path / "mods" / name
     d.mkdir(parents=True)
     manifest = {"name": name, "version": "0.1.0", "provides": {provides: contract}, "entry": "mod.py:create",
-                "settings": settings or {}, "requires": requires or [], "checks": checks or [], "tools": tools or []}
+                "settings": settings or {}, "options": options or {}, "requires": requires or [], "checks": checks or [],
+                "tools": tools or []}
     (d / "module.yaml").write_text(yaml.safe_dump(manifest))
     (d / "mod.py").write_text(code or textwrap.dedent("""\
         class M:
@@ -240,12 +381,12 @@ def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, setting
 
 
 def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
-    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"login": "gh"}}})
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "slots": 1, "api_key": {"login": "gh"}}})
     assert "{env: NAME}" in h.cli("run", "--until-idle", expect=1)
 
 
 def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
-    skill = "---\nruns_on: model\nresult:\n  x: text\n---\nGo.\n"
+    skill = "---\nworking_copy: none\ntime_limit: 60\nresult:\n  x: text\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "belongs to the step that runs the skill" in h.cli("run", "--until-idle", expect=1)
 
@@ -264,3 +405,176 @@ def test_a_fact_definition_changes_what_every_worker_writing_it_is_asked_for(h):
     h.run()
     schema = _calls(h, "classify")[0]["schema"]
     assert schema["properties"]["title"]["description"] == "Under 30 characters."
+
+
+def test_the_old_agent_module_type_is_refused_with_its_new_name(h):
+    h.write_central(modules={"agent": {"module": "fake-harness"}})
+    assert "the agent module type is now harness" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_the_old_model_module_type_is_refused(h):
+    h.write_central(modules={"model": {"module": "fake-harness"}})
+    assert "the model module type is gone; every worker runs through the harness" in h.cli("propose", "app", "x", expect=1)
+
+
+def test_a_skill_naming_runs_on_is_refused(h):
+    skill = "---\nruns_on: model\nworking_copy: none\ntime_limit: 60\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "every worker runs through the harness; remove runs_on" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_skill_with_no_working_copy_may_not_read_or_edit_files(h):
+    skill = "---\nworking_copy: none\ntime_limit: 60\ntools: [read_files]\n---\nGo.\n"
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
+    assert "no working copy cannot use read_files" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_skill_must_say_whether_it_has_a_working_copy(h):
+    h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", "---\ntime_limit: 60\ntools: []\n---\nGo.\n")
+    assert "working_copy" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_history_names_the_harness_that_ran_each_worker(h):
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    runs = h.runs(item)
+    assert runs and {r["runs_on"] for r in runs} == {"fake-harness"}
+
+
+# Per-run options a harness declares and a step gives (ADR 0014)
+
+
+def test_a_steps_options_reach_the_harness(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {"agent": "scout"}
+    assert _calls(h, "expand")[0]["options"] == {}
+
+
+def test_a_project_unsets_an_option_the_central_state_sets_with_null(h):
+    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": None}}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {}
+
+
+def test_a_project_drops_every_option_of_a_state_with_null(h):
+    h.write_central(states={"classify": {"options": {"agent": "scout"}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": None}}})
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    assert _calls(h, "classify")[0]["options"] == {}
+
+
+def test_an_option_the_harness_does_not_declare_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"colour": "red"}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "colour" in out
+
+
+def test_an_option_of_the_wrong_type_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": 3}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "'agent' must be string" in out
+
+
+def test_the_harness_refuses_options_it_cannot_honour_before_anything_runs(h):
+    h.write_central(profiles={"fake-harness": {"default": {"agents": ["scout"]}}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "ghost"}}}})
+    h.script.write(LEAF)
+    h.propose()
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify'" in out and "no agent named 'ghost'" in out
+    assert h.script.calls() == []
+
+
+def test_a_harness_whose_check_of_the_options_fails_is_refused_by_name(h, tmp_path):
+    mod = _module(tmp_path, "brittle-harness", provides="harness", options={"agent": {"type": "string"}},
+                  code=textwrap.dedent("""\
+                      class M:
+                          def __init__(self, settings): pass
+                          def run(self, request): return {"ok": False, "error": "never", "log": ""}
+                          def cancel(self, run_id): pass
+                          def check_options(self, options): raise OSError("the agents directory is unreadable")
+                      def create(settings): return M(settings)
+                      """))
+    h.write_central(module_sources=[*h.central["module_sources"], str(mod)], modules={"harness": {"module": "brittle-harness"}})
+    h.write_project_config({"verification": PASS, "states": {"classify": {"options": {"agent": "scout"}}}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "state 'classify': module 'brittle-harness' failed checking options: the agents directory is unreadable" in out
+    assert "Traceback" not in out
+
+
+def test_an_action_step_with_options_is_refused(h):
+    h.write_project_config({"verification": PASS, "states": {"classify": {
+        "skill": None, "reads": [], "writes": [], "action": "note", "with": {"text": "x"}, "options": {"agent": "scout"},
+    }}})
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "runs no worker" in out and "options" in out
+
+
+# The README's configuration reference lists what core accepts, so it cannot drift from it.
+
+README = Path(__file__).resolve().parents[1] / "README.md"
+
+
+def _reference() -> dict[str, list[list[str]]]:
+    """Each table of the README's configuration reference, by its heading: the rows' cells."""
+    text = README.read_text(encoding="utf-8").split("\n## Configuration reference\n", 1)[1].split("\n## ", 1)[0]
+    tables: dict[str, list[list[str]]] = {}
+    heading = ""
+    for line in text.splitlines():
+        if line.startswith("### "):
+            heading = line[4:].strip()
+        elif line.startswith("| `"):
+            tables.setdefault(heading, []).append([cell.strip() for cell in line.strip().strip("|").split("|")])
+    return tables
+
+
+def _names(cell: str) -> set[str]:
+    return set(re.findall(r"`([^`]+)`", cell))
+
+
+def _keys(model: type[BaseModel]) -> set[str]:
+    return {field.alias or name for name, field in model.model_fields.items()}
+
+
+def test_every_construct_the_reference_lists_is_one_core_accepts():
+    from swarm.actions import REGISTRY
+    from swarm.config import CommandDef, Config, StateDef, Step
+    from swarm.facts import TYPES, Creates, FactDef
+    from swarm.machine import CHECK_NAMES
+    from swarm.modules.contracts import ALL_TYPES
+    from swarm.modules.manifest import Manifest, SettingSpec, SettingType
+    from swarm.skills import _Front
+
+    tables = _reference()
+    listed = {heading: [row[0].strip("`") for row in rows] for heading, rows in tables.items()}
+    expected = {
+        "Top-level keys": _keys(Config) | {"platforms"},
+        "State keys": _keys(StateDef),
+        "Step keys": _keys(Step),
+        "Requirements": set(CHECK_NAMES) | {"not", "any"},
+        "Actions": set(REGISTRY),
+        "Fact types": set(TYPES),
+        "Fact keys": _keys(FactDef),
+        "`creates` keys": _keys(Creates),
+        "Command keys": _keys(CommandDef),
+        "Skill front matter": _keys(_Front),
+        "Module types": set(ALL_TYPES),
+        "Module manifest keys": _keys(Manifest),
+        "Setting and option keys": _keys(SettingSpec),
+        "Setting and option types": set(get_args(SettingType)),
+    }
+    assert set(listed) == set(expected)
+    for heading, names in expected.items():
+        assert sorted(listed[heading]) == sorted(names), heading
+    # Each action's row names the module types it needs.
+    for name, _with, needs, *_ in tables["Actions"]:
+        assert _names(needs) == set(REGISTRY[name.strip("`")].needs), name

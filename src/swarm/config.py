@@ -1,34 +1,35 @@
-"""Configuration: the default configuration, the central file, and each project's .swarm/config.yaml.
+"""Configuration: the central file, and each project's .swarm/config.yaml.
 
-Each layer overrides the one before it key by key: mappings merge, lists are replaced
-whole, so the state machine merges per state. A project may not add module sources,
-profiles, model servers or models (ADR 0007).
+The central configuration is the whole configuration: nothing lies under it, and a setting
+it leaves out is an error, not a value hidden in Swarm's code (ADR 0012). A project's file
+overrides it key by key: mappings merge, lists are replaced whole, so the state machine
+merges per state. A project may not add module sources, profiles, model servers or models
+(ADR 0007).
 
-The default configuration is not part of Swarm's code. It is a file in a directory beside
-Swarm (see `defaults_dir`), and it names where skills and modules are found, so Swarm
-itself holds no particular state, skill or module.
+Swarm holds no particular state, skill or module: the configuration names where skills and
+modules are found, as directories or as an installed package's directory.
 """
 
 from __future__ import annotations
 
 import copy
-import os
+import importlib.util
 import sys
 from importlib import resources
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from swarm.errors import ConfigError
-from swarm.modules.contracts import ALL_TYPES, REQUIRED_TYPES
+from swarm.modules.contracts import ALL_TYPES, VERSION_CONTROL
 from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
-CONFIG_NAME = "config.yaml"
-DEFAULTS_ENV = "SWARM_DEFAULTS"
+PACKAGE_PREFIX = "package:"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
 
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
@@ -39,7 +40,7 @@ ACTIONS = (
 
 # Commands that act on Swarm itself rather than on the state machine; configuration
 # defines every other command.
-BUILTIN_COMMANDS = ("new", "remove", "run", "status", "history", "retry", "impact", "module-test")
+BUILTIN_COMMANDS = ("init", "new", "remove", "run", "status", "history", "retry", "impact", "module-test")
 
 # What a step may read besides facts.
 ITEM_PROPERTIES = ("request", "title", "kind", "impact", "state")
@@ -52,7 +53,7 @@ class _Strict(BaseModel):
 class ModelServer(_Strict):
     url: str
     api_key: Any = None
-    slots: int = Field(default=1, ge=1)
+    slots: int = Field(ge=1)  # how many workers it runs at once
 
     @field_validator("api_key")
     @classmethod
@@ -81,13 +82,26 @@ class SkillSettings(_Strict):
 
 
 class Limits(_Strict):
-    worker_retries: int = Field(default=2, ge=0)
-    validation_retries: int = Field(default=2, ge=0)
-    visit_limit: int = Field(default=6, ge=1)
-    depth_limit: int = Field(default=5, ge=0)
-    poll_interval: float = Field(default=60, ge=0)
-    verification_timeout: float = Field(default=1800, gt=0)
-    time_limit_grace: float = Field(default=10, ge=0)
+    worker_retries: int = Field(ge=0)
+    validation_retries: int = Field(ge=0)
+    visit_limit: int = Field(ge=1)
+    depth_limit: int = Field(ge=0)
+    poll_interval: float = Field(ge=0)
+    verification_timeout: float = Field(gt=0)
+    time_limit_grace: float = Field(ge=0)
+
+
+def _names(v: Any) -> Any:
+    """One model's name is a list of one."""
+    return [v] if isinstance(v, str) else v
+
+
+def _given_options(v: Any) -> Any:
+    """An option set to null is not given, so a configuration can unset one it merges over;
+    options set to null are none."""
+    if v is None:
+        return {}
+    return {k: value for k, value in v.items() if value is not None} if isinstance(v, dict) else v
 
 
 class Step(_Strict):
@@ -97,6 +111,19 @@ class Step(_Strict):
     requires: list[Any] = Field(default_factory=list)
     reads: list[str] = Field(default_factory=list)  # what the worker is shown
     writes: list[str] = Field(default_factory=list)  # the facts the worker returns
+    models: list[str] = Field(default_factory=list)  # the models its worker may run on, in order of preference
+    thinking: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)  # per-run options its harness declares
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def _one_model(cls, v: Any) -> Any:
+        return _names(v)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v: Any) -> Any:
+        return _given_options(v)
 
 
 class StateDef(_Strict):
@@ -106,11 +133,24 @@ class StateDef(_Strict):
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
     reads: list[str] = Field(default_factory=list)
     writes: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    thinking: str | None = None
+    options: dict[str, Any] = Field(default_factory=dict)
     next: list[str] = Field(default_factory=list)
     requires: list[Any] = Field(default_factory=list)
     visit_limit: int | None = Field(default=None, ge=1)
     records_origin: bool = False
     write_files: list[str] = Field(default_factory=list)
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def _one_model(cls, v: Any) -> Any:
+        return _names(v)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v: Any) -> Any:
+        return _given_options(v)
 
     def work(self) -> list[Step]:
         """The state's steps, with the one-step shorthand expanded."""
@@ -119,9 +159,10 @@ class StateDef(_Strict):
                 raise ValueError("give either steps or skill/action, not both")
             return [Step.model_validate({
                 "skill": self.skill, "action": self.action, "with": self.with_, "reads": self.reads, "writes": self.writes,
+                "models": self.models, "thinking": self.thinking, "options": self.options,
             })]
-        if self.reads or self.writes:
-            raise ValueError("reads and writes belong on a step")
+        if self.reads or self.writes or self.models or self.thinking or self.options:
+            raise ValueError("reads, writes, models, thinking and options belong on a step")
         return self.steps
 
     @property
@@ -227,15 +268,6 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def defaults_dir() -> Path:
-    """The directory holding the default configuration and whatever it names: the set that
-    ships beside Swarm, or the directory $SWARM_DEFAULTS names."""
-    given = os.environ.get(DEFAULTS_ENV)
-    if given:
-        return Path(given).expanduser()
-    return Path(str(resources.files("swarm_defaults")))
-
-
 def _layer(path: Path) -> dict[str, Any]:
     """One configuration file, with what it says for this platform merged over the rest of it."""
     data = _read_yaml(path)
@@ -244,30 +276,63 @@ def _layer(path: Path) -> dict[str, Any]:
         raise ConfigError(f"{path}: platforms must be a mapping from a platform's name to its settings")
     for name, settings in platforms.items():
         if sys.platform.startswith(str(name)):
+            if not isinstance(settings or {}, dict):
+                raise ConfigError(f"{path}: platforms: {name} must be a mapping of the settings for that platform")
             data = deep_merge(data, settings or {})
     return data
 
 
-def default_configuration() -> dict[str, Any]:
-    path = defaults_dir() / CONFIG_NAME
-    if not path.is_file():
-        raise ConfigError(f"no default configuration at {path}")
-    return _layer(path)
-
-
 def source_dirs(sources: list[str], config_dir: Path | None = None, project: Path | None = None) -> list[Path]:
-    """The directories a list of sources names. A source may start from a place named in
-    braces: {defaults}, and where they exist for it, {config_dir} and {project}."""
-    places = {"defaults": defaults_dir(), "config_dir": config_dir, "project": project}
+    """The directories a list of sources names. A source is a path that may start from a
+    place named in braces, {config_dir} and {project} where they exist for it, or an
+    installed package's directory, package:<package>/<path>."""
+    places = {"config_dir": config_dir, "project": project}
     known = {name: str(path) for name, path in places.items() if path is not None}
     dirs: list[Path] = []
     for source in sources:
+        check_source(source)
+        if source.startswith(PACKAGE_PREFIX):
+            dirs.append(_package_dir(source))
+            continue
         try:
             dirs.append(Path(source.format_map(known)).expanduser())
         except (KeyError, IndexError, ValueError) as e:
-            names = ", ".join("{" + name + "}" for name in known)
+            names = ", ".join("{" + name + "}" for name in known) or "no place"
             raise ConfigError(f"source {source!r} names a place Swarm does not know here; it may name {names}") from e
     return dirs
+
+
+def check_source(source: str) -> None:
+    """Refuse a source naming a place that no longer exists."""
+    try:
+        places = [field for _, field, _, _ in Formatter().parse(source) if field is not None]
+    except ValueError:
+        return  # malformed; source_dirs says what it may name
+    if "defaults" in places:
+        raise ConfigError("{defaults} is gone; name an installed package's directory as package:<package>/<path>")
+
+
+def _package_dir(source: str) -> Path:
+    """The directory package:<package>/<path> names: one inside a package installed as a
+    directory on disk."""
+    name, _, rest = source.removeprefix(PACKAGE_PREFIX).partition("/")
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError) as e:
+        raise ConfigError(f"source {source!r}: no installed package {name!r}") from e
+    if spec is None:
+        raise ConfigError(f"source {source!r}: no installed package {name!r}")
+    # A regular package on disk: not a single-file module, a namespace package or a zip.
+    root = resources.files(name) if spec.submodule_search_locations is not None and spec.origin else None
+    if not isinstance(root, Path) or not root.is_dir():
+        raise ConfigError(f"source {source!r}: {name!r} is not a package installed as a directory")
+    inside = Path(rest)
+    if inside.is_absolute() or ".." in inside.parts:
+        raise ConfigError(f"source {source!r}: a package's path stays inside it")
+    path = root / inside
+    if not path.is_dir():
+        raise ConfigError(f"source {source!r}: package {name!r} has no directory {rest!r}")
+    return path
 
 
 def project_config_dir(project_folder: Path) -> Path:
@@ -275,12 +340,16 @@ def project_config_dir(project_folder: Path) -> Path:
 
 
 def raw_central(central_file: Path) -> dict[str, Any]:
-    return deep_merge(default_configuration(), _layer(central_file))
+    """The central configuration as written, with what it says for this platform merged in."""
+    if not central_file.is_file():
+        raise ConfigError(f"no configuration at {central_file}; run `swarm init` to start from the included one")
+    return _layer(central_file)
 
 
 def load_config(central_file: Path, project_folder: Path | None = None) -> Config:
     """The effective configuration: for a project when project_folder is given."""
     raw = raw_central(central_file)
+    _check_whole(central_file, raw)
     if project_folder is not None:
         project_file = project_config_dir(project_folder) / PROJECT_CONFIG_NAME
         project = _layer(project_file)
@@ -290,22 +359,47 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
         raw = deep_merge(raw, project)
     # A state, fact or command set to null is removed, so a configuration can replace the machine.
     for key in ("states", "facts", "commands"):
-        raw[key] = {k: v for k, v in (raw.get(key) or {}).items() if v is not None}
+        if isinstance(raw.get(key), dict):
+            raw[key] = {k: v for k, v in raw[key].items() if v is not None}
+    where = project_folder or central_file
+    modules = raw.get("modules") or {}
+    if not isinstance(modules, dict):
+        raise ConfigError(f"configuration for {where}: modules must be a mapping from a module type to its module")
+    if "agent" in modules:
+        raise ConfigError("the agent module type is now harness")
+    if "model" in modules:
+        raise ConfigError("the model module type is gone; every worker runs through the harness")
+    for key in ("skill_sources", "module_sources"):
+        sources = raw.get(key) or []
+        if not isinstance(sources, list):
+            raise ConfigError(f"configuration for {where}: {key} must be a list of sources")
+        for source in sources:
+            if isinstance(source, str):
+                check_source(source)
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:
-        where = project_folder or central_file
         raise ConfigError(f"configuration for {where} is invalid: {e}") from e
     validate_config(config)
     return config
 
 
+def _check_whole(central_file: Path, raw: dict[str, Any]) -> None:
+    """Refuse a central file that is not a whole configuration, such as one written for a swarm
+    that still had settings of its own under it, with the way to a whole one."""
+    missing = sorted(name for name, field in Config.model_fields.items() if field.is_required() and name not in raw)
+    if missing:
+        raise ConfigError(
+            f"{central_file} lacks {', '.join(missing)}: the central configuration is now the whole configuration. "
+            "Move this file aside, run `swarm init` to copy the included configuration, then re-apply your own "
+            "settings (such as model_servers, models, default_model, modules and profiles) to the new copy")
+
+
 def validate_config(config: Config) -> None:
     from swarm.machine import validate_requirements
 
-    for t in REQUIRED_TYPES:
-        if config.module_choice(t) is None:
-            raise ConfigError(f"module type {t} is required but no module is configured for it")
+    if config.module_choice(VERSION_CONTROL) is None:  # every machine keeps its work in a repository
+        raise ConfigError(f"module type {VERSION_CONTROL} is required but no module is configured for it")
     for name, model in config.models.items():
         for server in model.servers:
             if server not in config.model_servers:
@@ -385,12 +479,17 @@ def _check_step(config: Config, where: str, step: Step) -> None:
             raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")
         if step.reads or step.writes:
             raise ConfigError(f"{where}: an action takes its facts from `with`, not reads or writes")
+        if step.models or step.thinking or step.options:
+            raise ConfigError(f"{where}: action {step.action!r} runs no worker, so it takes no models, thinking or options")
         from swarm.actions import REGISTRY
 
         REGISTRY[step.action].validate(config, f"{where}, action {step.action}", step.with_)
         return
     if not step.writes:
         raise ConfigError(f"{where}: skill {step.skill!r} must write at least one fact")
+    for name in step.models:
+        if name not in config.models:
+            raise ConfigError(f"{where}: skill {step.skill!r} names model {name!r}, which is not a declared model")
     for name in step.writes:
         _check_fact(config, name, f"{where}: skill {step.skill!r} writes")
     for name in step.reads:

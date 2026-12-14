@@ -13,8 +13,7 @@ from __future__ import annotations
 from typing import Any, Final, NotRequired, Protocol, TypedDict
 
 VERSION_CONTROL: Final = "version_control"
-AGENT: Final = "agent"
-MODEL: Final = "model"
+HARNESS: Final = "harness"
 WEB_SEARCH: Final = "web_search"
 CODE_HOSTING: Final = "code_hosting"
 ISSUE_TRACKING: Final = "issue_tracking"
@@ -25,8 +24,7 @@ SANDBOX: Final = "sandbox"
 # other version is refused at startup.
 CONTRACT_VERSIONS: dict[str, int] = {
     VERSION_CONTROL: 1,
-    AGENT: 1,
-    MODEL: 1,
+    HARNESS: 1,
     WEB_SEARCH: 1,
     CODE_HOSTING: 1,
     ISSUE_TRACKING: 1,
@@ -34,11 +32,10 @@ CONTRACT_VERSIONS: dict[str, int] = {
     SANDBOX: 1,
 }
 
-REQUIRED_TYPES: tuple[str, ...] = (VERSION_CONTROL, AGENT, MODEL, WEB_SEARCH)
-OPTIONAL_TYPES: tuple[str, ...] = (CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
-ALL_TYPES = REQUIRED_TYPES + OPTIONAL_TYPES
+# Which of these a project needs follows from its state machine (see swarm.engine.required_module_types).
+ALL_TYPES: tuple[str, ...] = (VERSION_CONTROL, HARNESS, WEB_SEARCH, CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, SANDBOX)
 
-# Abstract tool names a skill may declare. Agent modules map the first three to their own
+# Abstract tool names a skill may declare. Harness modules map the first three to their own
 # tools; search_web is served by Swarm through the Web Search module.
 READ_FILES: Final = "read_files"
 EDIT_FILES: Final = "edit_files"
@@ -89,7 +86,7 @@ class VersionControl(Protocol):
     def is_merged(self, repository: str, branch: str, into: str) -> bool: ...
 
 
-# Workers: Agent and Model
+# Workers: Harness
 
 
 class RunContext(TypedDict):
@@ -114,22 +111,8 @@ class ModelRef(TypedDict):
     thinking: str | None
 
 
-class ModelRequest(TypedDict):
-    """One worker's job."""
-
-    run_id: str
-    context: RunContext
-    instructions: str  # the skill's instructions
-    inputs: str  # the facts the step reads, rendered as text
-    feedback: str | None  # what was wrong with the worker's previous result, when it is asked again
-    schema: dict[str, Any]  # the JSON Schema the result must match; Swarm validates the result itself
-    time_limit: float  # seconds; the module ends the run at this limit, and Swarm ends it soon after if it does not
-    server: ServerRef
-    model: ModelRef
-
-
 class BridgedTool(TypedDict):
-    """A tool that runs in Swarm's process, offered to an agent worker by name."""
+    """A tool that runs in Swarm's process, offered to a harness worker by name."""
 
     name: str
     description: str
@@ -150,16 +133,26 @@ class ToolBridgeRef(TypedDict):
     token: str
 
 
-class AgentRequest(ModelRequest):
+class HarnessRequest(TypedDict):
     """One worker's job as a tool-using session in a working copy."""
 
+    run_id: str
+    context: RunContext
+    instructions: str  # the skill's instructions
+    inputs: str  # the facts the step reads, rendered as text
+    feedback: str | None  # what was wrong with the worker's previous result, when it is asked again
+    schema: dict[str, Any]  # the JSON Schema the result must match; Swarm validates the result itself
+    time_limit: float  # seconds; the module ends the run at this limit, and Swarm ends it soon after if it does not
+    server: ServerRef
+    model: ModelRef
     tools: list[str]  # abstract tool names the module maps to its own tools
     bridged_tools: list[BridgedTool]  # offered to the worker by name, and called through tool_bridge
     tool_bridge: ToolBridgeRef | None  # None when there are no bridged tools
-    working_copy: str  # the worker's process starts in this directory
+    working_copy: str  # the worker's process starts in this directory; a skill with no working copy is given its scratch directory
     scratch: str  # a directory for this run's own files; with the module's own directory, the only place to keep files the worker is pointed at
     command_prefix: list[str]  # command words the worker's process is started behind (a Sandbox's confinement)
     environment: dict[str, str]  # the only variables of the operator's the worker's process may be given
+    options: dict[str, Any]  # the step's options, as given; the manifest declares which a module accepts
 
 
 class Outcome(TypedDict):
@@ -172,9 +165,9 @@ class Outcome(TypedDict):
     log: NotRequired[str]
 
 
-class Agent(Protocol):
-    def run(self, request: AgentRequest) -> Outcome:
-        """Run one worker as an agent session and return how it ended.
+class Harness(Protocol):
+    def run(self, request: HarnessRequest) -> Outcome:
+        """Run one worker as a harness session and return how it ended.
 
         The worker's process starts in `working_copy`, behind `command_prefix`, with exactly
         `environment` plus whatever the module itself adds; never with the orchestrator's
@@ -188,9 +181,12 @@ class Agent(Protocol):
         ...
 
 
-class Model(Protocol):
-    def call(self, request: ModelRequest) -> Outcome:
-        """One model call that returns how it ended."""
+class ChecksOptions(Protocol):
+    """What a module may also supply when its manifest declares options."""
+
+    def check_options(self, options: Data) -> list[str]:
+        """Every problem with these options; empty if none. Called when a project is
+        checked, before any worker runs."""
         ...
 
 
@@ -262,7 +258,7 @@ class Sandbox(Protocol):
         """The command words to put before a worker's command so it can write only inside
         working_copy and writable, can read but not write read_only, and cannot see anything
         else in the operator's home. A read_only path is shown even when it lies in that home:
-        Swarm lists the Agent module's own directory there."""
+        Swarm lists the Harness module's own directory there."""
         ...
 
 

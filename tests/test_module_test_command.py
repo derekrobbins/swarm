@@ -9,8 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from harness import FAKES_DIR
-from swarm.config import defaults_dir
+from driver import DEFAULT_SET, FAKES_DIR
 
 
 
@@ -20,7 +19,7 @@ def _module_test(path: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_default_module_passes_its_contract_suite_and_its_own_tests():
-    proc = _module_test(defaults_dir() / "modules" / "searxng")
+    proc = _module_test(DEFAULT_SET / "modules" / "searxng")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "passed" in proc.stdout
 
@@ -51,6 +50,6 @@ def test_a_module_with_a_mismatched_contract_is_refused(tmp_path):
     d = tmp_path / "old"
     d.mkdir()
     (d / "module.yaml").write_text(yaml.safe_dump({
-        "name": "old", "version": "0.1.0", "provides": {"agent": 3}, "entry": "mod.py:create"}))
+        "name": "old", "version": "0.1.0", "provides": {"harness": 3}, "entry": "mod.py:create"}))
     proc = _module_test(d)
     assert proc.returncode == 2 and "contract 3" in proc.stdout

@@ -1,5 +1,5 @@
-"""Model servers as a pool: each takes one worker at a time by default, so the set of model
-servers sets how many workers run at once."""
+"""Model servers as a pool: each takes as many workers at once as its `slots`, so the set of
+model servers sets how many workers run at once."""
 
 from __future__ import annotations
 

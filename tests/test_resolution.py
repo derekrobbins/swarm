@@ -5,26 +5,26 @@ from __future__ import annotations
 
 import pytest
 
-from harness import LEAF, Harness, question
+from driver import LEAF, Driver, question
 
 
 @pytest.fixture
-def h(tmp_path, monkeypatch) -> Harness:
-    h = Harness(tmp_path, monkeypatch)
+def h(tmp_path, monkeypatch) -> Driver:
+    h = Driver(tmp_path, monkeypatch)
     h.occupy_first_ids()  # so item ids differ from item numbers
     h.new()
     return h
 
 
-def _grill_arch_asks(h: Harness, q: dict) -> None:
+def _grill_arch_asks(h: Driver, q: dict) -> None:
     h.script.write({**LEAF, "grill-arch": [{"result": {"questions": [q]}}, {"result": {"questions": []}}]})
 
 
-def _questions(h: Harness) -> list[dict]:
+def _questions(h: Driver) -> list[dict]:
     return [i for i in h.items() if i["kind"] == "question"]
 
 
-def _judged(h: Harness, consequential: bool) -> None:
+def _judged(h: Driver, consequential: bool) -> None:
     h.script.add("consequential", {"result": {"consequential": consequential, "consequential_reason": "because"}})
 
 

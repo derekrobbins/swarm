@@ -1,0 +1,15 @@
+name: bubblewrap
+version: 1.0.0
+description: Sandbox for harness workers on Linux with bubblewrap. The worker writes only in its working copy, sees the project configuration read-only, cannot see the operator's home, and keeps the network.
+provides:
+  sandbox: 1
+entry: bubblewrap_module.py:create
+settings:
+  binary:
+    type: string
+    default: bwrap
+  expose:
+    type: list
+    default: []
+    description: Paths under the home directory to show read-only, such as where node and Pi are installed (~/.nvm).
+tests: tests

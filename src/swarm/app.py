@@ -71,7 +71,8 @@ class Swarm:
 
     @cached_property
     def library(self) -> ModuleLibrary:
-        return ModuleLibrary(source_dirs(self.central.get("module_sources") or [], config_dir=self.paths.config_dir))
+        config_dir = self.paths.config_dir
+        return ModuleLibrary(source_dirs(self.central.get("module_sources") or [], config_dir=config_dir), config_dir)
 
     @property
     def pool(self) -> ServerPool:

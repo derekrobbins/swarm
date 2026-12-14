@@ -10,7 +10,7 @@ from swarm.config import Config
 from swarm.errors import ModuleError
 from swarm.machine import ModuleCheck
 from swarm.modules.contracts import (
-    ALL_TYPES, REQUIRED_TYPES, Agent, CodeHosting, IssueTracking, Model, ProjectManagement, Sandbox, SuppliesChecks,
+    ALL_TYPES, Harness, CodeHosting, IssueTracking, ProjectManagement, Sandbox, SuppliesChecks,
     VersionControl, WebSearch,
 )
 from swarm.modules.loader import ModuleDir, discover, load_module
@@ -20,8 +20,9 @@ from swarm.modules.manifest import ToolSpec
 class ModuleLibrary:
     """Every available module, and one instance per (module, profile), shared by all projects."""
 
-    def __init__(self, sources: list[Path]):
+    def __init__(self, sources: list[Path], config_dir: Path | None = None):
         self._dirs = discover(sources)
+        self._config_dir = config_dir  # where a module's path settings may start from
         self._instances: dict[tuple[str, str], Any] = {}
         self._lock = threading.Lock()
 
@@ -38,7 +39,8 @@ class ModuleLibrary:
                 module_profiles = profiles.get(name, {})
                 if profile_name not in module_profiles and profile_name != "default":
                     raise ModuleError(f"module {name!r} has no profile {profile_name!r} in the central configuration")
-                self._instances[key] = load_module(md.path, module_profiles.get(profile_name, {}), profile_name=profile_name)
+                self._instances[key] = load_module(md.path, module_profiles.get(profile_name, {}), profile_name=profile_name,
+                                                   config_dir=self._config_dir)
             return self._instances[key]
 
 
@@ -58,16 +60,11 @@ class ProjectModules:
             if module_type not in md.manifest.provides:
                 raise ModuleError(f"module {choice.module!r} is configured for {module_type} but does not provide it")
             self._dirs[module_type] = md
-        for t in REQUIRED_TYPES:
-            if t not in self._dirs:
-                raise ModuleError(f"module type {t} is required but not configured")
 
     @overload
     def get(self, module_type: Literal["version_control"]) -> VersionControl: ...
     @overload
-    def get(self, module_type: Literal["agent"]) -> Agent: ...
-    @overload
-    def get(self, module_type: Literal["model"]) -> Model: ...
+    def get(self, module_type: Literal["harness"]) -> Harness: ...
     @overload
     def get(self, module_type: Literal["web_search"]) -> WebSearch: ...
     @overload
@@ -92,6 +89,10 @@ class ProjectModules:
 
     def has(self, module_type: str) -> bool:
         return module_type in self._dirs
+
+    def module_dir(self, module_type: str) -> ModuleDir:
+        """The module chosen for a module type: where it is installed and its manifest."""
+        return self._dirs[module_type]
 
     def directory(self, module_type: str) -> Path | None:
         """Where the module chosen for a module type is installed, or None if none is chosen."""

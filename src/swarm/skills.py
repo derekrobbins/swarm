@@ -3,18 +3,16 @@
 A skill is a Markdown file whose YAML front matter declares how its worker runs:
 
     ---
-    runs_on: agent           # agent (a session in a working copy) or model (one call)
-    model: small             # optional; configuration and then default_model otherwise
-    thinking: low            # optional
     tools: [read_files]      # abstract tool names, or tools a module supplies
-    time_limit: 600          # seconds
-    working_copy: base       # agent only: base, item or branch
+    time_limit: 600          # seconds (required)
+    working_copy: base       # none, base, item or branch (required)
     ---
     The instructions.
 
 What a worker is shown and what it returns are not part of the skill: the step that runs
 it names the facts it `reads` and `writes`, and the state machine's facts table defines
-each fact once.
+each fact once. Nor does a skill choose its model: the step names its `models` and
+`thinking`, or the configuration's `skills:` settings do.
 
 Skills are taken from the directories the configuration's `skill_sources` names, in order;
 a later file of the same name replaces an earlier one. Swarm's own code holds no skills,
@@ -31,20 +29,17 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from swarm.errors import ConfigError
-from swarm.modules.contracts import ABSTRACT_TOOLS
+from swarm.modules.contracts import ABSTRACT_TOOLS, EDIT_FILES, READ_FILES, RUN_COMMANDS
 
-RunsOn = Literal["agent", "model"]
 WorkingCopyKind = Literal["none", "base", "item", "branch"]
+NEEDS_A_REPOSITORY = (READ_FILES, EDIT_FILES, RUN_COMMANDS)
 
 
 class _Front(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    runs_on: RunsOn
-    model: str | None = None
-    thinking: str | None = None
     tools: list[str] = Field(default_factory=list)
-    time_limit: float = Field(default=600, gt=0)
-    working_copy: WorkingCopyKind | None = None
+    time_limit: float = Field(gt=0)
+    working_copy: WorkingCopyKind
     description: str = ""
 
 
@@ -52,13 +47,10 @@ class _Front(BaseModel):
 class Skill:
     name: str
     path: Path
-    runs_on: RunsOn
     instructions: str
     tools: list[str]
     time_limit: float
     working_copy: WorkingCopyKind
-    model: str | None = None
-    thinking: str | None = None
 
 
 def parse_skill(path: Path) -> Skill:
@@ -74,28 +66,26 @@ def parse_skill(path: Path) -> Skill:
     if isinstance(data, dict) and {"inputs", "result"} & set(data):
         raise ConfigError(f"skill {path}: what a worker reads and writes belongs to the step that runs the "
                           "skill (`reads:` and `writes:`), with each fact defined in the facts table")
+    if isinstance(data, dict) and "runs_on" in data:
+        raise ConfigError(f"skill {path}: every worker runs through the harness; remove runs_on")
+    if isinstance(data, dict) and {"model", "thinking"} & set(data):
+        raise ConfigError(f"skill {path}: a skill does not choose its model; "
+                          "set models/thinking on the step or under skills: in the configuration")
     try:
         fm = _Front.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"skill {path}: {e}") from e
-    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runs_on == "agent" else "none")
-    if fm.runs_on == "model":
-        if fm.tools:
-            raise ConfigError(f"skill {path}: a model skill is one call and cannot have tools")
-        if working_copy != "none":
-            raise ConfigError(f"skill {path}: a model skill has no working copy")
-    elif working_copy == "none":
-        raise ConfigError(f"skill {path}: an agent skill needs a working copy: base, item or branch")
+    if fm.working_copy == "none":
+        repository_tools = [t for t in fm.tools if t in NEEDS_A_REPOSITORY]
+        if repository_tools:
+            raise ConfigError(f"skill {path}: a skill with no working copy cannot use {', '.join(repository_tools)}")
     return Skill(
         name=name,
         path=path,
-        runs_on=fm.runs_on,
         instructions=body.strip(),
         tools=fm.tools,
         time_limit=fm.time_limit,
-        working_copy=working_copy,
-        model=fm.model,
-        thinking=fm.thinking,
+        working_copy=fm.working_copy,
     )
 
 
