@@ -208,3 +208,20 @@ def test_unresearched_is_cleared_when_a_later_expansion_is_within_the_limit(h):
     assert h.path(feature).count("expand") == 7
     assert "unresearched" not in h.history(feature)["facts"]
     assert "research limited" not in h.item(feature)["marks"]
+
+
+def test_a_research_question_with_no_answer_at_the_round_limit_stalls_instead_of_finishing(h):
+    h.script.write({"expand": [_expand("", WEB)], "research-web": [NOTHING_FOUND]})
+    item = h.research("What colour are widgets?")
+    h.run()
+    status = h.item(item)
+    assert status["stalled"] and status["state"] == "expand"
+
+
+def test_the_round_limit_still_goes_on_when_the_global_visit_limit_is_lower(h):
+    h.write_central(limits={"visit_limit": 4})
+    h.script.write({**LEAF, "expand": [_expand("Write hello.txt.", MORE)], "research-web": [NOTHING_FOUND]})
+    item = h.propose()
+    h.run()
+    assert not h.item(item)["stalled"]
+    assert h.history(item)["facts"]["unresearched"] == [MORE]

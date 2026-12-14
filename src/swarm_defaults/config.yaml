@@ -195,6 +195,7 @@ states:
         writes: [description, research_requests]
       - action: set_facts
         with: {unresearched: null}
+        # The research round limit. researching's own visit_limit must stay above this count.
         requires: [&rounds_left {visits_below: {state: researching, count: 5}}]
       - action: set_facts
         with: {unresearched: {fact: research_requests}}
@@ -227,6 +228,7 @@ states:
       - action: set_facts
         with: {research_requests: null}
       - action: wait
+    visit_limit: 6  # above the research round limit, so reaching that limit never stalls the item
     next: [expand]
     requires: [{fact_not_empty: research_requests}, *rounds_left, {kind_not: question}, {not: {fact_true: rejected}}]
 
@@ -383,7 +385,8 @@ states:
   done:
     requires:
       - any:
-          - [{kind_is: research_question}, {any: [[{completed: expand}], [{completed: research-code}], [{completed: research-web}]]}, *answered]
+          # A research question's answer is its description; a research item's, its findings.
+          - [{kind_is: research_question}, {any: [[{completed: expand}, {has_fact: description}], [{completed: research-code}], [{completed: research-web}]]}, *answered]
           - [{fact_true: merged}, has_parent]
           - [{fact_true: merged_to_main}]
           - [{has_children: children}, {children_in: {via: children, states: [done]}}, has_parent]

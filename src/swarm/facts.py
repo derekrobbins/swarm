@@ -303,8 +303,10 @@ class Pieces(FactType):
     def check(self, config: Config, where: str, fact: FactDef) -> None:
         for name in fact.carries:
             carried = _in_table(config, name, f"{where}: carries")
-            if fact_type(carried).creates_items or isinstance(fact_type(carried), Pieces):
-                raise ConfigError(f"{where}: a piece cannot carry {name!r}, which is itself a list of items or pieces")
+            # A carried value is set on the child as it is, so only types recorded as they are may be carried.
+            if name in ("title", "description") or type(fact_type(carried)) not in (Plain, Boolean, OneOf):
+                raise ConfigError(f"{where}: a piece cannot carry {name!r}; it may carry only facts recorded as they are "
+                                  "(text, text_list, boolean, integer, data or one_of), other than title and description")
 
 
 def piece_model(fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> type[BaseModel]:

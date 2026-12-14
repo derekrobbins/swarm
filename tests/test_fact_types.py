@@ -287,6 +287,10 @@ def test_the_operator_answers_any_other_fact_with_their_own_text_or_the_number_o
     ({"type": "pieces", "carries": ["questions"]}, "a piece cannot carry 'questions'"),
     ({"type": "pieces", "carries": ["requests"]}, "a piece cannot carry 'requests'"),
     ({"type": "text", "carries": ["notes"]}, "`carries` names the facts each piece carries"),
+    ({"type": "pieces", "carries": ["kind"]}, "a piece cannot carry 'kind'"),
+    ({"type": "pieces", "carries": ["findings"]}, "a piece cannot carry 'findings'"),
+    ({"type": "pieces", "carries": ["matched"]}, "a piece cannot carry 'matched'"),
+    ({"type": "pieces", "carries": ["drafts"]}, "a piece cannot carry 'drafts'"),
 ])
 def test_an_entry_in_the_facts_table_that_its_type_cannot_honour_is_refused(fact, message):
     with pytest.raises(ConfigError) as e:
