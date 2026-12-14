@@ -84,7 +84,7 @@ class Limits(_Strict):
     worker_retries: int = Field(default=2, ge=0)
     validation_retries: int = Field(default=2, ge=0)
     visit_limit: int = Field(default=6, ge=1)
-    depth_limit: int = Field(default=3, ge=0)
+    depth_limit: int = Field(default=5, ge=0)
     poll_interval: float = Field(default=60, ge=0)
     verification_timeout: float = Field(default=1800, gt=0)
     time_limit_grace: float = Field(default=10, ge=0)

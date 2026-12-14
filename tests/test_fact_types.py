@@ -183,6 +183,42 @@ def test_pieces_are_recorded_as_plain_data_with_the_facts_they_carry(bench):
         record(bench, item, {"requests": [{"title": "t", "description": "d"}]})
 
 
+def test_children_carry_the_facts_their_piece_names(bench):
+    item = bench.create()
+    recording = Recording(ItemContext(bench.db, bench.project, item), bench.items)
+    create_children(recording, "children", [Piece("Tetris", "what Tetris is", facts={"source": "web"})])
+    (child,) = bench.db.children(item)
+    assert (child["title"], child["request"]) == ("Tetris", "what Tetris is")
+    assert bench.db.facts(child["id"])["source"] == "web"
+
+
+def test_children_of_a_fact_that_is_not_depth_limited_ignore_the_depth_limit(tmp_path):
+    research = {"type": "children", "creates": {"state": "start", "depth_limited": False}}
+    bench = Bench(tmp_path, {**machine(research=research), "limits": {"depth_limit": 0}})
+    item = bench.create()
+    recording = Recording(ItemContext(bench.db, bench.project, item), bench.items)
+    create_children(recording, "research", [Piece("a", "do a")])
+    assert len(bench.db.children(item)) == 1
+
+
+def test_the_default_depth_limit_is_five():
+    from swarm.config import Limits
+
+    assert Limits().depth_limit == 5
+    assert bench_module.config({}).limits.depth_limit == 5
+
+
+@pytest.mark.parametrize("source, ok", [("requests", True), ("options", True), ("notes", False)])
+def test_children_are_created_from_a_text_list_or_a_pieces_fact(source, ok):
+    states = {"start": {"steps": [{"action": "create_children", "with": {"from": source, "via": "children"}}],
+                        "next": ["start"], "requires": ["has_kind"]}}
+    if ok:
+        bench_module.config({**machine(), "states": {**MACHINE["states"], **states}})
+    else:
+        with pytest.raises(ConfigError, match="from must name a fact of type text_list or pieces"):
+            bench_module.config({**machine(), "states": {**MACHINE["states"], **states}})
+
+
 def test_a_result_naming_items_may_only_name_other_items_of_the_project_outside_its_own_tree(bench):
     item = bench.create()
     child = bench.create("child", parent=bench.row(item))

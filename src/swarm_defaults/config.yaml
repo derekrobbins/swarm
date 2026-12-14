@@ -48,7 +48,7 @@ limits:
   worker_retries: 2          # a failed worker is tried this many more times, then the item stalls
   validation_retries: 2      # an invalid result is retried this many times with the errors
   visit_limit: 6             # times an item may enter any one state
-  depth_limit: 3             # how deep decomposition may go
+  depth_limit: 5             # how deep decomposition may go
   poll_interval: 60          # seconds between checks of items that are waiting
   verification_timeout: 1800 # seconds the verification command may run
   time_limit_grace: 10       # seconds past a skill's time limit before Swarm ends the worker

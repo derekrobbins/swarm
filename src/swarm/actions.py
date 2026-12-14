@@ -206,14 +206,16 @@ class SendBack:
 
 
 class CreateChildren:
-    """Create one child per entry of the text-list fact `from`, through the children fact
-    `via` (so they enter its `creates` state, after any drafted files it carries first),
-    of the optional `kind` (otherwise as `via` creates them)."""
+    """Create one child per entry of the fact `from`, through the children fact `via` (so
+    they enter its `creates` state, after any drafted files it carries first), of the
+    optional `kind` (otherwise as `via` creates them). `from` is a text list, each entry a
+    child's request, or pieces, each a child's title and request with the facts it carries."""
 
     def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
         facts = {k: v for k, v in settings.items() if k != "kind"}
         _fact_settings(config, where, facts, ("from", "via"))
-        _typed_fact(config, where, settings, "from", "text_list")
+        if config.facts[settings["from"]].type not in ("text_list", "pieces"):
+            raise ConfigError(f"{where}: from must name a fact of type text_list or pieces, not {settings['from']!r}")
         _typed_fact(config, where, settings, "via", "children")
         if "kind" in settings and settings["kind"] not in config.kinds:
             raise ConfigError(f"{where}: kind {settings['kind']!r} is not in kinds")
@@ -221,8 +223,16 @@ class CreateChildren:
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
         entries = t.db.facts(t.item.id).get(settings["from"]) or []
         if entries:
-            create_children(t.recording(), settings["via"], [Piece(None, e) for e in entries], settings.get("kind"))
+            create_children(t.recording(), settings["via"], [_piece(e) for e in entries], settings.get("kind"))
         return Outcome.CONTINUE
+
+
+def _piece(entry: Any) -> Piece:
+    """A child to create from one entry of a text list or of pieces."""
+    if isinstance(entry, str):
+        return Piece(None, entry)
+    facts = {k: v for k, v in entry.items() if k not in ("title", "description")}
+    return Piece(entry["title"], entry["description"], facts=facts)
 
 
 def _pull_request_body(t: Transition) -> str:

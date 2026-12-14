@@ -110,6 +110,7 @@ class Creates(_Strict):
     kind: str | None = None  # default: the parent's kind
     parts: dict[str, str] = Field(default_factory=dict)  # questions: the fact each part is recorded as
     files_first: FilesFirst | None = None  # children only
+    depth_limited: bool = True  # children only: whether creating them counts toward the depth limit
 
 
 class FactDef(_Strict):
@@ -128,11 +129,12 @@ class FactDef(_Strict):
 @dataclass
 class Piece:
     """One child to create: its title (or none, to use the description), what it must
-    achieve, and the indexes of earlier pieces that block it."""
+    achieve, the indexes of earlier pieces that block it, and facts to set on it."""
 
     title: str | None
     description: str
     blockers: list[int] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -436,7 +438,7 @@ class Children(_Creating):
         assert creates is not None
         db, row = r.db, r.item.row
         limit = r.config.limits.depth_limit
-        if row["depth"] + 1 > limit:
+        if creates.depth_limited and row["depth"] + 1 > limit:
             raise Stall(f"decomposition depth limit reached ({limit})")
         first: int | None = None
         ff = creates.files_first
@@ -454,6 +456,8 @@ class Children(_Creating):
                 row["project_id"], piece.description, creates.state, kind=kind or creates.kind, title=piece.title,
                 parent=row, via=name,
             )
+            for k, v in piece.facts.items():
+                db.set_fact(child_id, k, v)
             for b in piece.blockers:
                 db.add_blocker(child_id, created[b], name)
             if first is not None:
