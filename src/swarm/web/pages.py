@@ -46,6 +46,65 @@ def _facts(shows: dict[str, Any]) -> str:
     return f"<dl>{rows}</dl>"
 
 
+def _form(action: str, next: str, inner: str) -> str:
+    """A form that posts to `action` and carries the page it is on, so the answer comes back there."""
+    return (
+        f'<form method="post" action="{_e(action)}">'
+        f'<input type="hidden" name="next" value="{_e(next)}">{inner}</form>'
+    )
+
+
+def item_commands(project: str, entry: dict[str, Any], machine: dict[str, Any], next: str) -> str:
+    """What the operator can do to one item: answer what it waits for, move it, retry it.
+    Built from the item's `awaiting`, `finished` and `stalled` and the machine's commands."""
+    base = _item_url(project, entry["number"])
+    forms: list[str] = []
+    awaiting = entry["awaiting"]
+    if awaiting:
+        action = f"{base}/command/{quote(awaiting['command'], safe='')}"
+        label = _e(awaiting["command"])
+        if awaiting["yes_no"]:
+            inner = '<button name="text" value="yes">yes</button> <button name="text" value="no">no</button>'
+        elif awaiting["choices"]:
+            radios = "".join(
+                f'<label><input type="radio" name="option" value="{n}"> {_e(choice)}</label> '
+                for n, choice in enumerate(awaiting["choices"], 1)
+            )
+            inner = f'{radios}<input type="text" name="text" value=""> <button>{label}</button>'
+        else:
+            inner = f'<textarea name="text" rows="3"></textarea> <button>{label}</button>'
+        forms.append(_form(action, next, inner))
+    if not entry["finished"]:
+        for command in machine["commands"]:
+            if command["effect"] == "move":
+                action = f"{base}/command/{quote(command['name'], safe='')}"
+                button = f'<button title="{_e(command["help"])}">{_e(command["name"])}</button>'
+                forms.append(_form(action, next, button))
+    if entry["stalled"]:
+        forms.append(_form(f"{base}/retry", next, "<button>retry</button>"))
+    return f'<div class="commands">{"".join(forms)}</div>' if forms else ""
+
+
+def _create_forms(project: str, machine: dict[str, Any], next: str) -> str:
+    """One form per command that creates items, and the form that removes the project."""
+    base = _project_url(project)
+    forms = [
+        _form(
+            f"{base}/command/{quote(c['name'], safe='')}", next,
+            f'<input type="text" name="text" value=""> <button>{_e(c["name"])}</button> <span class="help">{_e(c["help"])}</span>',
+        )
+        for c in machine["commands"]
+        if c["effect"] == "create"
+    ]
+    remove = _form(
+        f"{base}/remove", next,
+        f'<label>Type {_e(project)} to confirm <input type="text" name="confirm" value=""></label> '
+        '<label><input type="checkbox" name="delete_folder" value="yes"> delete its folder too</label> '
+        "<button>remove project</button>",
+    )
+    return f'<section id="commands">{"".join(forms)}{remove}</section>\n'
+
+
 def layout(title: str, body: str, attention: int, error: str | None = None) -> str:
     """The whole document around a page's body; the title counts what needs attention."""
     shown = f"({attention}) {title}" if attention > 0 else title
@@ -68,7 +127,7 @@ def layout(title: str, body: str, attention: int, error: str | None = None) -> s
     )
 
 
-def home(projects: list[dict[str, Any]]) -> str:
+def home(projects: list[dict[str, Any]], machines: dict[str, dict[str, Any]]) -> str:
     """What needs attention across every project, then each project with its counts."""
     needs: list[str] = []
     for p in projects:
@@ -88,7 +147,8 @@ def home(projects: list[dict[str, Any]]) -> str:
                 f'<h3><a href="{_e(_item_url(name, number))}">{_e(item_ref(name, number))}</a> {_e(i["title"])}</h3>'
                 f'<p class="state">{_e(i["state"])}</p>'
                 f"{_para(attention['text'] or '')}"
-                f"{_facts(attention['shows'])}</article>"
+                f"{_facts(attention['shows'])}"
+                f"{item_commands(name, i, machines[name], '/')}</article>"
             )
     attention_html = "\n".join(needs) if needs else "<p>Nothing needs attention.</p>"
 
@@ -104,9 +164,10 @@ def home(projects: list[dict[str, Any]]) -> str:
         )
     projects_html = "\n".join(rows) if rows else f"<p>{_e('No projects. Create one with: swarm new <name>')}</p>"
 
+    create = _form("/projects", "/", '<label>New project <input type="text" name="name" value=""></label> <button>create</button>')
     return (
         f'<section id="attention">\n<h2>Needs attention</h2>\n{attention_html}\n</section>\n'
-        f'<section id="projects">\n<h2>Projects</h2>\n{projects_html}\n</section>'
+        f'<section id="projects">\n<h2>Projects</h2>\n{projects_html}\n{create}\n</section>'
     )
 
 
@@ -150,7 +211,7 @@ def _views(name: str) -> str:
     return f'<nav id="views"><a href="{_e(base)}">Tree</a> <a href="{_e(base + "?view=board")}">Board</a></nav>\n'
 
 
-def project_tree(project: dict[str, Any]) -> str:
+def project_tree(project: dict[str, Any], machine: dict[str, Any]) -> str:
     """A project's items as a tree under their parents; finished top-level items are collapsed."""
     name = project["project"]
     children: dict[int | None, list[dict[str, Any]]] = {}
@@ -164,22 +225,24 @@ def project_tree(project: dict[str, Any]) -> str:
     return (
         f"<h2>{_e(name)}</h2>\n{_views(name)}"
         f'<ul id="tree">{listed}</ul>\n'
-        f'<details id="finished"><summary>Finished ({len(done)})</summary><ul>{finished}</ul></details>'
+        f'<details id="finished"><summary>Finished ({len(done)})</summary><ul>{finished}</ul></details>\n'
+        f"{_create_forms(name, machine, _project_url(name))}"
     )
 
 
 _TERMINAL_SHOWN = 5
 
 
-def _card(project: str, i: dict[str, Any]) -> str:
+def _card(project: str, i: dict[str, Any], machine: dict[str, Any], next: str) -> str:
     parent = f'<a class="parent" href="{_e(_item_url(project, i["parent_number"]))}">↑ #{_e(i["parent_number"])}</a> ' if i["parent_number"] is not None else ""
-    return f'<article class="card" id="item-{_e(i["number"])}">{parent}{_row(project, i)}</article>'
+    return f'<article class="card" id="item-{_e(i["number"])}">{parent}{_row(project, i)}{item_commands(project, i, machine, next)}</article>'
 
 
 def project_board(project: dict[str, Any], machine: dict[str, Any]) -> str:
     """A project's items as cards in one column per state; a state the machine lacks but
     items are in gets a column after the machine's own."""
     name = project["project"]
+    next = f"{_project_url(name)}?view=board"
     columns: dict[str, bool] = {s["name"]: s["terminal"] for s in machine["states"]}
     for i in project["items"]:
         columns.setdefault(i["state"], False)
@@ -187,12 +250,12 @@ def project_board(project: dict[str, Any], machine: dict[str, Any]) -> str:
     for state, terminal in columns.items():
         here = [i for i in project["items"] if i["state"] == state]
         shown = sorted(here, key=lambda i: -i["number"])[:_TERMINAL_SHOWN] if terminal else here
-        cards = "".join(_card(name, i) for i in shown)
+        cards = "".join(_card(name, i, machine, next) for i in shown)
         empty = "" if here else " empty"
         sections.append(
             f'<section class="column{empty}" id="col-{_e(state)}"><h3>{_e(state)} ({len(here)})</h3>{cards}</section>'
         )
-    return f'<h2>{_e(name)}</h2>\n{_views(name)}<div id="board">{"".join(sections)}</div>'
+    return f'<h2>{_e(name)}</h2>\n{_views(name)}<div id="board">{"".join(sections)}</div>\n{_create_forms(name, machine, next)}'
 
 
 def _links(project: str, numbers: list[int]) -> str:
@@ -212,7 +275,7 @@ def _event(e: dict[str, Any]) -> str:
     return f"<li>{at}<details><summary>{_e(e['detail'])}</summary>{inside}</details></li>"
 
 
-def item(entry: dict[str, Any], history: dict[str, Any]) -> str:
+def item(entry: dict[str, Any], history: dict[str, Any], machine: dict[str, Any]) -> str:
     """One item: its header, then its facts, findings, children, blockers and history."""
     project = history["item"]["project"]
     findings = "".join(
@@ -220,8 +283,14 @@ def item(entry: dict[str, Any], history: dict[str, Any]) -> str:
         f"{'' if f['kept'] else ' dropped: ' + _e(f['reason'] or '')}</li>"
         for f in history["findings"]
     )
+    here = _item_url(project, entry["number"])
+    impacts = "".join(
+        f'<option value="{n}"{" selected" if n == entry["impact"] else ""}>{n}</option>' for n in range(1, 6)
+    )
+    impact = _form(f"{here}/impact", here, f'<label>Impact <select name="impact">{impacts}</select></label> <button>set impact</button>')
     return (
-        f'<header id="item">\n<h2>{_row(project, entry)}</h2>\n{_para(entry["request"])}\n</header>\n'
+        f'<header id="item">\n<h2>{_row(project, entry)}</h2>\n{_para(entry["request"])}\n'
+        f"{item_commands(project, entry, machine, here)}\n{impact}\n</header>\n"
         f'<section id="facts"><h3>Facts</h3>{_facts(history["facts"])}</section>\n'
         f'<section id="findings"><h3>Findings</h3><ul>{findings}</ul></section>\n'
         f'<section id="children"><h3>Children</h3><ul>{_links(project, history["children"])}</ul></section>\n'

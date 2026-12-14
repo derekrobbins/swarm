@@ -21,8 +21,8 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from importlib.resources.abc import Traversable
-from typing import Any, cast
-from urllib.parse import parse_qs, unquote, urlsplit
+from typing import Any, Callable, cast
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from swarm.app import Swarm
 from swarm.errors import SwarmError
@@ -57,6 +57,25 @@ def _is_wildcard(host: str) -> bool:
 
 def _static() -> Traversable:
     return resources.files("swarm.web") / "static"
+
+
+def _fields(body: bytes) -> dict[str, str]:
+    """A form's fields, the first value of each; a browser sends a line break as \\r\\n."""
+    parsed = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+    return {name: values[0].replace("\r\n", "\n") for name, values in parsed.items()}
+
+
+def _integer(value: str, name: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,9}", value):
+        raise SwarmError(f"{name} must be a whole number")
+    return int(value)
+
+
+def _is_local(target: str) -> bool:
+    """Whether a form's `next` is a path on this server: one slash, no backslash (a browser
+    reads `/\\` as `//`), and nothing that could break a header."""
+    return target.startswith("/") and not target.startswith("//") and target.isascii() and target.isprintable() \
+        and "\\" not in target
 
 
 def _attention(projects: list[dict[str, Any]]) -> int:
@@ -119,6 +138,10 @@ class WebServer:
         return f"{COOKIE}={self._session}; HttpOnly; SameSite=Strict; Path=/"
 
 
+class _HangUp(Exception):
+    """The browser went away while the response was being written."""
+
+
 class _Server(ThreadingHTTPServer):
     # On Windows this option would let it open a port another program is listening on.
     allow_reuse_address = sys.platform != "win32"
@@ -132,12 +155,14 @@ class _Server(ThreadingHTTPServer):
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # A browser that hangs up is not an error worth a traceback in swarm run's output.
-        if isinstance(sys.exc_info()[1], ConnectionError):
+        if isinstance(sys.exc_info()[1], _HangUp):
             return
         super().handle_error(request, client_address)
 
 
 class _Handler(BaseHTTPRequestHandler):
+    timeout = 30  # seconds a client may stay silent before its thread is freed
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -160,7 +185,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         try:
             self._check_and_route(method)
-        except ConnectionError:
+        except _HangUp:
             raise  # the browser hung up, so there is no one to show a page to
         except Exception as e:
             self._page(500, "Swarm", "", error=f"Swarm hit an error: {type(e).__name__}: {e}")
@@ -198,31 +223,121 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 return self._sign_in(body)
             return self._page(200, "Sign in", pages.sign_in())
-        if method == "GET" and path == "/":
-            projects = web.swarm.status()
-            return self._page(200, "Swarm", pages.home(projects), attention=_attention(projects))
-        if method == "GET" and (m := re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)):
-            board = parse_qs(urlsplit(self.path).query).get("view") == ["board"]
-            return self._project_or_item(unquote(m[1]), None if m[2] is None else int(m[2]), board)
         if method == "GET" and path.startswith("/static/"):
             return self._static(path.removeprefix("/static/"))
+        if method == "GET":
+            if not self._show(self.path):
+                self._not_found()
+            return
+        if method == "POST":
+            return self._post(path, _fields(body))
         self._not_found()
 
-    def _project_or_item(self, name: str, number: int | None, board: bool = False) -> None:
+    def _show(self, target: str, status: int = 200, notice: str | None = None) -> bool:
+        """Send the page a `GET` of `target` would, with a notice in it if given; False, having
+        sent nothing, when `target` names no such page."""
         swarm = self._web.swarm
+        parts = urlsplit(target)
+        path = parts.path
+        if path == "/":
+            projects = swarm.status()
+            machines = {p["project"]: swarm.machine(p["project"]) for p in projects}
+            self._page(status, "Swarm", pages.home(projects, machines), attention=_attention(projects),
+                       error=notice)
+            return True
+        m = re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)
+        if m is None:
+            return False
+        name, number = unquote(m[1]), None if m[2] is None else int(m[2])
         try:
             (project,) = swarm.status(name)
+            machine = swarm.machine(name)
             if number is None:
-                body = pages.project_board(project, swarm.machine(name)) if board else pages.project_tree(project)
-                return self._page(200, name, body, error=project["error"])
-            entry = next((i for i in project["items"] if i["number"] == number), None)
-            if entry is None:
-                return self._not_found()
-            history = swarm.history(item_ref(name, number))
+                board = parse_qs(parts.query).get("view") == ["board"]
+                body = pages.project_board(project, machine) if board else pages.project_tree(project, machine)
+                title = name
+            else:
+                entry = next((i for i in project["items"] if i["number"] == number), None)
+                if entry is None:
+                    return False
+                body = pages.item(entry, swarm.history(item_ref(name, number)), machine)
+                title = f"#{number} {entry['title']}"
+        except SwarmError:
+            return False
+        self._page(status, title, body, error=notice if notice is not None else project["error"])
+        return True
+
+    # Commands: each acts on the project or item its path names, and nothing else.
+
+    def _post(self, path: str, fields: dict[str, str]) -> None:
+        swarm = self._web.swarm
+        if path == "/projects":
+            name = fields.get("name", "").strip()
+            return self._do(fields, "/", lambda: swarm.new_project(name), done=f"/p/{quote(name, safe='')}")
+        m = re.fullmatch(r"/p/([^/]+)/(?:(\d+)/)?(remove|retry|impact|command/[^/]+)", path)
+        if m is None:
+            return self._not_found()
+        project, number, action = unquote(m[1]), m[2], m[3]
+        try:
+            swarm.project_row(project)
         except SwarmError:
             return self._not_found()
-        title = f"#{number} {entry['title']}"
-        self._page(200, title, pages.item(entry, history), error=project["error"])
+        here = f"/p/{quote(project, safe='')}"
+        if number is None:
+            if action == "remove":
+                return self._do(fields, here, lambda: self._remove(project, fields), done="/")
+            if action.startswith("command/"):
+                command = unquote(action.removeprefix("command/"))
+                return self._do(fields, here, lambda: swarm.command(command, project, text=fields.get("text") or None))
+            return self._not_found()
+        ref = item_ref(project, int(number))
+        here = f"{here}/{int(number)}"
+        if action == "retry":
+            return self._do(fields, here, lambda: swarm.retry(ref))
+        if action == "impact":
+            return self._do(fields, here, lambda: swarm.set_impact(ref, _integer(fields.get("impact", ""), "impact")))
+        if action.startswith("command/"):
+            command = unquote(action.removeprefix("command/"))
+            return self._do(fields, here, lambda: self._command(command, ref, fields))
+        self._not_found()
+
+    def _command(self, command: str, ref: str, fields: dict[str, str]) -> None:
+        """A `set` or `move` command: the operator's own words if there are any, else the option."""
+        text = fields.get("text", "")
+        if text.strip():
+            self._web.swarm.command(command, ref, text=text)
+        elif fields.get("option", ""):
+            self._web.swarm.command(command, ref, option=_integer(fields["option"], "option"))
+        else:
+            self._web.swarm.command(command, ref)
+
+    def _remove(self, project: str, fields: dict[str, str]) -> None:
+        swarm = self._web.swarm
+        if fields.get("confirm", "") != project:
+            raise SwarmError(f"Type {project} to confirm; nothing was removed")
+        (status,) = swarm.status(project)
+        held = [f"#{i['number']}" for i in status["items"] if i["claimed"]]
+        if held:
+            raise SwarmError(
+                f"Workers are on {', '.join(held)}. Remove {project} here once they finish, "
+                f"or stop swarm run and use: swarm remove {project}"
+            )
+        swarm.remove_project(project, delete_folder=fields.get("delete_folder") == "yes")
+
+    def _do(self, fields: dict[str, str], here: str, act: Callable[[], Any], done: str | None = None) -> None:
+        """Run one command. Success is a redirect, to `done` or else back to the page it was
+        sent from; a refusal is that page again with the reason. A page named by the form is
+        used only if it is a path on this server."""
+        back = fields.get("next", "")
+        back = back if _is_local(back) else here
+        try:
+            act()
+        except SwarmError as e:
+            message = str(e)
+        else:
+            return self._redirect(done if done is not None else back)
+        if not (self._show(back, 400, message) or self._show(here, 400, message)):
+            self._page(400, "Swarm", "", error=message)
 
     def _sign_in(self, body: bytes) -> None:
         fields = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
@@ -251,11 +366,14 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(303, b"", None, headers)
 
     def _send(self, status: int, data: bytes, content_type: str | None, headers: dict[str, str] | None = None) -> None:
-        self.send_response(status)
-        if content_type is not None:
-            self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        for name, value in (headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status)
+            if content_type is not None:
+                self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(data)
+        except ConnectionError as e:
+            raise _HangUp from e
