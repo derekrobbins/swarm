@@ -1,0 +1,120 @@
+"""The web UI's pages: Swarm's views turned into HTML, with no I/O.
+
+Every value passes through `_e`, so text a model wrote that looks like markup is shown as
+typed and never runs. Nothing here names a state, fact, skill or command: it shows
+whatever the views hold.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from typing import Any
+from urllib.parse import quote
+
+from swarm.items import item_ref
+
+
+def _e(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _project_url(name: str) -> str:
+    return f"/p/{quote(name, safe='')}"
+
+
+def _item_url(project: str, number: int) -> str:
+    return f"{_project_url(project)}/{number}"
+
+
+def _value(value: Any) -> str:
+    """A fact's value: a line of text as it is, several lines or anything else in `<pre>`."""
+    if isinstance(value, str):
+        return f"<pre>{_e(value)}</pre>" if "\n" in value else _e(value)
+    return f"<pre>{_e(json.dumps(value, indent=1, ensure_ascii=False))}</pre>"
+
+
+def _para(text: str) -> str:
+    """A paragraph of text, or `<pre>` when it runs to several lines."""
+    return f"<pre>{_e(text)}</pre>" if "\n" in text else f"<p>{_e(text)}</p>"
+
+
+def _facts(shows: dict[str, Any]) -> str:
+    if not shows:
+        return ""
+    rows = "".join(f"<dt>{_e(name)}</dt><dd>{_value(value)}</dd>" for name, value in shows.items())
+    return f"<dl>{rows}</dl>"
+
+
+def layout(title: str, body: str, attention: int, error: str | None = None) -> str:
+    """The whole document around a page's body; the title counts what needs attention."""
+    shown = f"({attention}) {title}" if attention > 0 else title
+    error_html = f'<p id="error">{_e(error)}</p>\n' if error is not None else ""
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        f"<title>{_e(shown)}</title>\n"
+        '<link rel="stylesheet" href="/static/app.css">\n'
+        "</head>\n"
+        "<body>\n"
+        '<nav><a href="/">Swarm</a></nav>\n'
+        "<main>\n"
+        f"{error_html}{body}\n"
+        "</main>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def home(projects: list[dict[str, Any]]) -> str:
+    """What needs attention across every project, then each project with its counts."""
+    needs: list[str] = []
+    for p in projects:
+        name = p["project"]
+        if p["error"]:
+            needs.append(
+                f'<article class="unreadable"><h3><a href="{_e(_project_url(name))}">{_e(name)}</a></h3>'
+                f"{_para('configuration cannot be read: ' + p['error'])}</article>"
+            )
+        for i in p["items"]:
+            attention = i["attention"]
+            if attention is None:
+                continue
+            number = i["number"]
+            needs.append(
+                f'<article id="att-{_e(name)}-{_e(number)}">'
+                f'<h3><a href="{_e(_item_url(name, number))}">{_e(item_ref(name, number))}</a> {_e(i["title"])}</h3>'
+                f'<p class="state">{_e(i["state"])}</p>'
+                f"{_para(attention['text'] or '')}"
+                f"{_facts(attention['shows'])}</article>"
+            )
+    attention_html = "\n".join(needs) if needs else "<p>Nothing needs attention.</p>"
+
+    rows: list[str] = []
+    for p in projects:
+        name = p["project"]
+        finished = sum(1 for i in p["items"] if i["finished"])
+        under_way = sum(1 for i in p["items"] if i["claimed"] and not i["finished"])
+        resting = len(p["items"]) - finished - under_way
+        rows.append(
+            f'<article id="project-{_e(name)}"><h3><a href="{_e(_project_url(name))}">{_e(name)}</a></h3>'
+            f"<p>{under_way} under way · {resting} resting · {finished} finished</p></article>"
+        )
+    projects_html = "\n".join(rows) if rows else f"<p>{_e('No projects. Create one with: swarm new <name>')}</p>"
+
+    return (
+        f'<section id="attention">\n<h2>Needs attention</h2>\n{attention_html}\n</section>\n'
+        f'<section id="projects">\n<h2>Projects</h2>\n{projects_html}\n</section>'
+    )
+
+
+def sign_in() -> str:
+    """The token form, the only page open without the session."""
+    return (
+        '<form method="post" action="/sign-in">\n'
+        '<label>Token <input type="password" name="token" value="" autocomplete="current-password" autofocus></label>\n'
+        "<button>Sign in</button>\n"
+        "</form>"
+    )
