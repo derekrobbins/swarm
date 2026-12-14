@@ -1,23 +1,19 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 from swarm.testing.http import RecordedServer, Response
+from swarm.testing.requests import model_request
 
 HERE = Path(__file__).resolve().parents[1]
 
 
 def _module(**settings):
-    return load_module(ModuleDir(path=HERE, manifest=read_manifest(HERE), builtin=True), "test", settings)
+    return load_module(HERE, settings)
 
 
-def _request(url, **extra):
-    return {
-        "run_id": "1", "instructions": "Classify.", "inputs": "## request\n\nhello", "feedback": None,
-        "schema": {"type": "object"}, "time_limit": 5,
-        "server": {"url": url, "api_key": "k"}, "model": {"id": "qwen", "context_window": 8192, "thinking": "low"},
-        **extra,
-    }
+def _request(url, **changes):
+    return model_request(url, **{"schema": {"type": "object"}, "time_limit": 5, "server": {"url": url, "api_key": "k"},
+                                 "model": {"id": "qwen", "context_window": 8192, "thinking": "low"}, **changes})
 
 
 def test_the_schema_model_key_and_feedback_are_sent():

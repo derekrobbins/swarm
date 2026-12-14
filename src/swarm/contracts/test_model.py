@@ -7,23 +7,9 @@ is not JSON).
 
 from __future__ import annotations
 
+from swarm.testing.requests import model_request as request
+
 MODULE_TYPE = "model"
-
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
-
-
-def request(url: str = "http://127.0.0.1:9/v1"):
-    return {
-        "run_id": "1",
-        "context": {"skill": "contract", "item_id": 1, "project": "contract", "state": "contract"},
-        "instructions": "Answer the question.",
-        "inputs": "## request\n\nWhat is the answer?",
-        "feedback": None,
-        "schema": SCHEMA,
-        "time_limit": 10,
-        "server": {"url": url, "api_key": None},
-        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
-    }
 
 
 def _call(subject, scenario):

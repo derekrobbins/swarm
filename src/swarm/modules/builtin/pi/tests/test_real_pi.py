@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from swarm.environment import worker_environment
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 from swarm.testing.http import RecordedServer, Response
+from swarm.testing.requests import agent_request
 
 MODULE_DIR = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(shutil.which("pi") is None or sys.platform == "win32", reason="Pi is not installed")
@@ -36,25 +35,16 @@ def _tool_call_stream(name, args):
     ])
 
 
-def _request(tmp_path, url, tools=("read_files",)):
-    wc, scratch = tmp_path / "wc", tmp_path / "scratch"
-    wc.mkdir()
-    scratch.mkdir()
-    return {
-        "run_id": "1", "instructions": "Report the answer.", "inputs": "What is the answer?", "feedback": None,
-        "schema": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]},
-        "time_limit": 60, "server": {"url": url, "api_key": "local"},
-        "model": {"id": "stand-in", "context_window": 16384, "thinking": None},
-        "tools": list(tools), "bridged_tools": [], "tool_bridge": None,
-        "working_copy": str(wc), "scratch": str(scratch), "command_prefix": [],
-        "environment": worker_environment([]),
-    }
+def _request(tmp_path, url):
+    return agent_request(tmp_path, instructions="Report the answer.", inputs="What is the answer?", time_limit=60,
+                         server={"url": url, "api_key": "local"},
+                         model={"id": "stand-in", "context_window": 16384, "thinking": None})
 
 
 def test_real_pi_reports_through_the_swarm_extension(tmp_path):
     server = RecordedServer({("POST", "/v1/chat/completions"): Response(
         200, _tool_call_stream("swarm_report", {"answer": "42"}), {"Content-Type": "text/event-stream"})})
-    pi = load_module(ModuleDir(path=MODULE_DIR, manifest=read_manifest(MODULE_DIR), builtin=True), "real", {})
+    pi = load_module(MODULE_DIR)
     out = pi.run(_request(tmp_path, server.url + "/v1"))
     assert out["ok"], out["error"] + "\n" + out["log"][-3000:]
     assert out["result"] == {"answer": "42"}
@@ -66,7 +56,7 @@ def test_real_pi_reports_through_the_swarm_extension(tmp_path):
 
 def test_real_pi_failing_server_is_a_failure(tmp_path):
     server = RecordedServer({("POST", "/v1/chat/completions"): Response(500, {"error": {"message": "model crashed"}})})
-    pi = load_module(ModuleDir(path=MODULE_DIR, manifest=read_manifest(MODULE_DIR), builtin=True), "real", {})
+    pi = load_module(MODULE_DIR)
     req = _request(tmp_path, server.url + "/v1")
     req["time_limit"] = 90
     out = pi.run(req)

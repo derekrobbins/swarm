@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from swarm.config import ACTIONS, Config
 from swarm.errors import ConfigError, Stall
-from swarm.items import ItemContext, Piece, item_label
+from swarm.facts import Piece, create_children
+from swarm.items import ItemContext, item_label
 from swarm.machine import route
 from swarm.modules.contracts import CODE_HOSTING
 
@@ -200,12 +201,7 @@ class SendBack:
                 db.add_blocker(item_id, t.item.id, via)
                 for name, value in facts.items():
                     db.set_fact(item_id, name, value)
-                state = other.row["state"]
-                if state != target:
-                    db.move(item_id, state, target, f"sent back by item {t.item.id}")
-                db.set_item(item_id, stalled=0, stalled_reason=None, rest_until=0,
-                            visit_epoch=db.last_transition_id(item_id))
-                t.swarm.mirror(t.project, item_id)
+                t.items.move(item_id, target, f"sent back by item {t.item.id}")
         return Outcome.CONTINUE
 
 
@@ -225,7 +221,7 @@ class CreateChildren:
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
         entries = t.db.facts(t.item.id).get(settings["from"]) or []
         if entries:
-            t.add_children(settings["via"], [Piece(None, e) for e in entries], settings.get("kind"))
+            create_children(t.recording(), settings["via"], [Piece(None, e) for e in entries], settings.get("kind"))
         return Outcome.CONTINUE
 
 

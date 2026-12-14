@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS items (
     stalled_reason TEXT,
     depth INTEGER NOT NULL DEFAULT 0,
     rest_until REAL NOT NULL DEFAULT 0,
+    wakes INTEGER NOT NULL DEFAULT 0,
     visit_epoch INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
@@ -154,6 +155,9 @@ class Db:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
+            columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(items)")}
+            if "wakes" not in columns:  # a db made before items counted their wakes
+                self._conn.execute("ALTER TABLE items ADD COLUMN wakes INTEGER NOT NULL DEFAULT 0")
 
     def close(self) -> None:
         with self._lock:
@@ -260,9 +264,30 @@ class Db:
     def add_blocker(self, item_id: int, blocker_id: int, via: str | None = None) -> None:
         self.x("INSERT OR IGNORE INTO blockers(item_id, blocker_id, via) VALUES (?,?,?)", (item_id, blocker_id, via))
 
-    def set_item(self, item_id: int, **values: Any) -> None:
-        cols = ", ".join(f"{k}=?" for k in values)
-        self.x(f"UPDATE items SET {cols} WHERE id=?", (*values.values(), item_id))
+    def describe(self, item_id: int, *, kind: str | None = None, title: str | None = None, impact: int | None = None) -> None:
+        """Set whichever of the item's kind, title and impact are given."""
+        given = {k: v for k, v in (("kind", kind), ("title", title), ("impact", impact)) if v is not None}
+        if given:
+            cols = ", ".join(f"{k}=?" for k in given)
+            self.x(f"UPDATE items SET {cols} WHERE id=?", (*given.values(), item_id))
+
+    def override_impact(self, item_id: int, impact: int) -> None:
+        self.x("UPDATE items SET impact_override=? WHERE id=?", (impact, item_id))
+
+    # Resting and waking. An item counts its wakes, so a rest decided before a wake arrived
+    # cannot undo it.
+
+    def wake(self, item_ids: Iterable[int]) -> None:
+        ids = list(item_ids)
+        marks = ",".join("?" * len(ids))
+        self.x(f"UPDATE items SET rest_until=0, wakes=wakes+1 WHERE id IN ({marks})", tuple(ids))
+
+    def wake_all(self) -> None:
+        self.x("UPDATE items SET rest_until=0, wakes=wakes+1")
+
+    def rest(self, item_id: int, until: float, wakes: int) -> None:
+        """Rest the item until then, unless it has been woken since it counted `wakes`."""
+        self.x("UPDATE items SET rest_until=? WHERE id=? AND wakes=?", (until, item_id, wakes))
 
     def claim(self, item_id: int, token: str) -> bool:
         with self._lock:
@@ -309,13 +334,17 @@ class Db:
         )
         return row["n"] if row else 0
 
-    def last_transition_id(self, item_id: int) -> int:
-        row = self.one("SELECT MAX(id) AS m FROM transitions WHERE item_id=?", (item_id,))
-        return (row["m"] if row else None) or 0
-
     def stall(self, item_id: int, reason: str) -> None:
         self.x("UPDATE items SET stalled=1, stalled_reason=? WHERE id=?", (reason, item_id))
         self.add_event(item_id, "stalled", reason)
+
+    def start_afresh(self, item_id: int) -> None:
+        """Clear the item's stall, count its visits from now, and wake it."""
+        self.x(
+            "UPDATE items SET stalled=0, stalled_reason=NULL, rest_until=0, wakes=wakes+1,"
+            " visit_epoch=(SELECT COALESCE(MAX(id), 0) FROM transitions WHERE item_id=?) WHERE id=?",
+            (item_id, item_id),
+        )
 
     # Facts
 

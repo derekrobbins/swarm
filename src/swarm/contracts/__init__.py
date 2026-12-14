@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-SUITES_DIR = Path(__file__).parent
-
 
 def suite_for(module_type: str) -> Path:
-    return SUITES_DIR / f"test_{module_type}.py"
+    return Path(__file__).parent / f"test_{module_type}.py"

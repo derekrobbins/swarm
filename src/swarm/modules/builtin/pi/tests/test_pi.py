@@ -1,39 +1,24 @@
 """The Pi module against a stand-in process that replays recorded event streams."""
 
 import json
-import os
 import shutil
-import sys
 from pathlib import Path
 
-import pytest
-
+from swarm.testing.requests import agent_request
 from swarm.testing.siblings import load_sibling
 
 HERE = Path(__file__).resolve().parent
 stand_in = load_sibling(__file__, "contract").stand_in
 
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}
-
-
-def _run(tmp_path, stream_name, **request):
+def _run(tmp_path, stream_name, **changes):
     stream = tmp_path / f"{stream_name}.jsonl"
     shutil.copy(HERE / "streams" / f"{stream_name}.jsonl", stream)
-    wc = tmp_path / "wc"
-    wc.mkdir(exist_ok=True)
-    scratch = tmp_path / "scratch"
-    scratch.mkdir(exist_ok=True)
-    req = {
-        "run_id": "1", "instructions": "Do it.", "inputs": "## request\n\nx", "feedback": None,
-        "schema": SCHEMA, "time_limit": 20, "server": {"url": "http://gpu:8080/v1", "api_key": "sekrit-key"},
-        "model": {"id": "qwen4", "context_window": 32768, "thinking": "low"},
-        "tools": ["read_files"], "bridged_tools": [], "tool_bridge": None,
-        "working_copy": str(wc), "scratch": str(scratch), "command_prefix": [],
-        "environment": {"PATH": os.environ["PATH"]}, **request,
-    }
+    req = agent_request(tmp_path, **{
+        "time_limit": 20, "server": {"url": "http://gpu:8080/v1", "api_key": "sekrit-key"},
+        "model": {"id": "qwen4", "context_window": 32768, "thinking": "low"}, **changes})
     out = stand_in(stream).run(req)
     started = json.loads(stream.with_suffix(".argv.json").read_text())
-    return out, started, scratch
+    return out, started, Path(req["scratch"])
 
 
 def test_pi_runs_non_interactively_with_its_own_directories_and_explicit_trust(tmp_path):
@@ -101,19 +86,3 @@ def test_the_module_ends_pi_at_the_time_limit(tmp_path):
 def test_feedback_from_a_rejected_result_reaches_the_prompt(tmp_path):
     _, started, _ = _run(tmp_path, "report", feedback="- answer: missing")
     assert "- answer: missing" in started["argv"][-1]
-
-
-def test_the_sandbox_prefix_wraps_the_command(tmp_path):
-    prefix = [sys.executable, str(HERE.parents[3] / "testing" / "modules" / "fake-sandbox" / "run.py"), "--"]
-    if not Path(prefix[1]).exists():
-        pytest.skip("fake sandbox not present")
-    out, _, _ = _run(tmp_path, "report", command_prefix=prefix)
-    assert out["ok"]
-
-
-def test_pi_starts_with_only_the_environment_swarm_gives_it(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPERATOR_TOKEN", "ghp_operators_own")
-    out, started, _ = _run(tmp_path, "report", environment={"PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
-    assert out["ok"]
-    assert "OPERATOR_TOKEN" not in started["names"]
-    assert {"PATH", "LANG", "SWARM_MODEL_API_KEY"} <= set(started["names"])

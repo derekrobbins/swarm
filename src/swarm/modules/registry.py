@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, overload
 
 from swarm.config import Config
 from swarm.errors import ModuleError
 from swarm.machine import ModuleCheck
-from swarm.modules.contracts import ALL_TYPES, REQUIRED_TYPES
+from swarm.modules.contracts import (
+    ALL_TYPES, REQUIRED_TYPES, Agent, CodeHosting, IssueTracking, Model, ProjectManagement, Sandbox, SuppliesChecks,
+    VersionControl, WebSearch,
+)
 from swarm.modules.loader import ModuleDir, discover, load_module
 from swarm.modules.manifest import ToolSpec
 
@@ -35,7 +38,7 @@ class ModuleLibrary:
                 module_profiles = profiles.get(name, {})
                 if profile_name not in module_profiles and profile_name != "default":
                     raise ModuleError(f"module {name!r} has no profile {profile_name!r} in the central configuration")
-                self._instances[key] = load_module(md, profile_name, module_profiles.get(profile_name, {}))
+                self._instances[key] = load_module(md.path, module_profiles.get(profile_name, {}), profile_name=profile_name)
             return self._instances[key]
 
 
@@ -59,7 +62,27 @@ class ProjectModules:
             if t not in self._dirs:
                 raise ModuleError(f"module type {t} is required but not configured")
 
+    @overload
+    def get(self, module_type: Literal["version_control"]) -> VersionControl: ...
+    @overload
+    def get(self, module_type: Literal["agent"]) -> Agent: ...
+    @overload
+    def get(self, module_type: Literal["model"]) -> Model: ...
+    @overload
+    def get(self, module_type: Literal["web_search"]) -> WebSearch: ...
+    @overload
+    def get(self, module_type: Literal["code_hosting"]) -> CodeHosting | None: ...
+    @overload
+    def get(self, module_type: Literal["issue_tracking"]) -> IssueTracking | None: ...
+    @overload
+    def get(self, module_type: Literal["project_management"]) -> ProjectManagement | None: ...
+    @overload
+    def get(self, module_type: Literal["sandbox"]) -> Sandbox | None: ...
+    @overload
+    def get(self, module_type: str) -> Any: ...
+
     def get(self, module_type: str) -> Any:
+        """The module chosen for a module type, or None for an optional type with none chosen."""
         if module_type not in self._by_type:
             choice = self.config.module_choice(module_type)
             if choice is None:
@@ -85,7 +108,7 @@ class ProjectModules:
         out: dict[str, ModuleCheck] = {}
         for t, md in self._distinct():
             for spec in md.manifest.checks:
-                instance = self.get(t)
+                instance: SuppliesChecks = self.get(t)
                 out[f"{md.name}.{spec.name}"] = (lambda inst, n: lambda item, arg: inst.check(n, item, arg))(instance, spec.name)
         return out
 

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from swarm.testing.requests import mirrored_item
+
 MODULE_TYPE = "project_management"
 
-ITEM = {"id": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
-        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_id": None, "finished": False}
+ITEM = mirrored_item()
 COLUMNS = ["classify", "research", "done"]
 
 

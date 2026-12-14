@@ -1,13 +1,12 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 
 HERE = Path(__file__).resolve().parents[1]
 
 
 def _module(**settings):
-    return load_module(ModuleDir(path=HERE, manifest=read_manifest(HERE), builtin=True), "t", settings)
+    return load_module(HERE, settings)
 
 
 def test_home_is_hidden_and_only_the_working_copy_and_scratch_are_writable(tmp_path):

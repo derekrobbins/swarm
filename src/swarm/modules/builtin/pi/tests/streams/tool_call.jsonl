@@ -1,0 +1,13 @@
+{"type":"session","version":3,"id":"s1","timestamp":"2026-12-01T00:00:00.000Z","cwd":"/wc"}
+{"type":"agent_start"}
+{"type":"turn_start"}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"c0","name":"lookup","arguments":{"key":"answer"}}],"stopReason":"toolUse"}}
+{"type":"tool_execution_start","toolCallId":"c0","toolName":"lookup","args":{"key":"answer"}}
+{"type":"__tool__","name":"lookup","args":{"key":"answer"}}
+{"type":"tool_execution_end","toolCallId":"c0","toolName":"lookup","result":{"content":[{"type":"text","text":"{\"value\":\"42\"}"}]},"isError":false}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"swarm_report","arguments":{"answer":"42"}}],"stopReason":"toolUse"}}
+{"type":"tool_execution_start","toolCallId":"c1","toolName":"swarm_report","args":{"answer":"42"}}
+{"type":"tool_execution_end","toolCallId":"c1","toolName":"swarm_report","result":{"content":[{"type":"text","text":"Reported."}],"details":{"answer":"42"}},"isError":false}
+{"type":"turn_end","message":{"role":"assistant"},"toolResults":[]}
+{"type":"agent_end","messages":[],"willRetry":false}
+{"type":"agent_settled","aborted":false}

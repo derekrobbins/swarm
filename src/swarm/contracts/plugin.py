@@ -2,7 +2,7 @@
 
 Each suite in this package declares MODULE_TYPE and uses the `subject` fixture. The suite
 runs once for every module under test that provides that type: the module given with
---swarm-module, or, when Swarm runs its own tests, every built-in and fake module.
+--swarm-module, or, when none is given, every built-in module and every fake module.
 
 A module whose environment needs arranging (a stand-in server, a recorded event stream)
 puts `contract.py` in its tests directory with:
@@ -22,10 +22,12 @@ from typing import Any
 
 import pytest
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import ModuleDir, discover, load_module, module_dir
+
+FAKES_DIR = Path(__file__).resolve().parents[1] / "testing" / "modules"
 
 _ARRANGERS: dict[Path, Any] = {}
+_ALL: list[ModuleDir] = []
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -43,7 +45,7 @@ class Subject:
         if arrange is None:
             if scenario != "default":
                 pytest.skip(f"{self.module_dir.name} has no contract.py to arrange {scenario!r}")
-            return load_module(self.module_dir, "contract", {})
+            return load_module(self.module_dir.path, profile_name="contract")
         instance = arrange(self.module_type, scenario, self.tmp_path)
         if instance is None:
             pytest.skip(f"{self.module_dir.name} cannot arrange {scenario!r} here")
@@ -66,8 +68,10 @@ def _arranger(md: ModuleDir) -> Any:
 def modules_under_test(config: pytest.Config) -> list[ModuleDir]:
     given = config.getoption("--swarm-module")
     if given:
-        return [ModuleDir(path=Path(p), manifest=read_manifest(Path(p)), builtin=False) for p in given]
-    return list(getattr(config, "swarm_contract_modules", []))
+        return [module_dir(Path(p)) for p in given]
+    if not _ALL:
+        _ALL.extend(discover([FAKES_DIR]).values())
+    return _ALL
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

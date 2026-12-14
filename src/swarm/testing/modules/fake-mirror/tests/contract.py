@@ -1,10 +1,8 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 
 
 def arrange(module_type, scenario, tmp_path):
     here = Path(__file__).resolve().parents[1]
-    md = ModuleDir(path=here, manifest=read_manifest(here), builtin=False)
-    return load_module(md, "contract", {"state": str(tmp_path / "mirror.json")})
+    return load_module(here, {"state": str(tmp_path / "mirror.json")})

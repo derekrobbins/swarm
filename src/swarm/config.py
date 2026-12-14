@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from swarm.errors import ConfigError
 from swarm.modules.contracts import ALL_TYPES, REQUIRED_TYPES
-from swarm.results import FactDef
+from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
@@ -275,11 +275,7 @@ def validate_config(config: Config) -> None:
 
     states = config.states
     for name, fact in config.facts.items():
-        fact.check(name)
-        if fact.choices is not None and fact.choices not in config.facts:
-            raise ConfigError(f"fact {name!r} chooses from {fact.choices!r}, which is not a fact")
-        if fact.creates is not None:
-            _check_creates(config, name, fact)
+        check_fact(config, name, fact)
     for command, c in config.commands.items():
         _check_command(config, command, c)
     for name, s in states.items():
@@ -306,26 +302,6 @@ def _check_fact(config: Config, name: str, where: str) -> FactDef:
     if name not in config.facts:
         raise ConfigError(f"{where} names fact {name!r}, which is not in the facts table")
     return config.facts[name]
-
-
-def _check_creates(config: Config, name: str, fact: FactDef) -> None:
-    where = f"fact {name!r}"
-    creates = fact.creates
-    assert creates is not None
-    if creates.state not in config.states:
-        raise ConfigError(f"{where}: created items enter unknown state {creates.state!r}")
-    if creates.kind is not None and creates.kind not in config.kinds:
-        raise ConfigError(f"{where}: created items get kind {creates.kind!r}, which is not in kinds")
-    for target in creates.parts.values():
-        _check_fact(config, target, f"{where}: parts")
-    ff = creates.files_first
-    if ff is not None:
-        if _check_fact(config, ff.fact, f"{where}: files_first").type != "files":
-            raise ConfigError(f"{where}: files_first.fact must be a fact of type files")
-        if ff.state not in config.states:
-            raise ConfigError(f"{where}: files_first enters unknown state {ff.state!r}")
-        for k in ff.facts:
-            _check_fact(config, k, f"{where}: files_first.facts")
 
 
 def _check_command(config: Config, command: str, c: CommandDef) -> None:

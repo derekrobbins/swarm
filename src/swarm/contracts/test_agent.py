@@ -2,45 +2,32 @@
 
 A module's contract.py arranges these scenarios: "report" (the worker reports
 {"answer": "42"}), "failure" (the model server fails the response), "no_report" (the run
-ends without reporting) and "hang" (the run would never end on its own).
+ends without reporting), "hang" (the run would never end on its own), "tool_call" (the
+worker calls the bridged tool `lookup` with {"key": "answer"}, then reports
+{"answer": "42"}) and "worker_process" (as "report"; a module that starts no process of its
+own for a worker returns None for it).
 """
 
 from __future__ import annotations
 
+import json
 import threading
 import time
+from pathlib import Path
+from typing import Any
 
+from swarm.bridge import ToolBridge
 from swarm.environment import worker_environment
+from swarm.modules.contracts import BridgedTool
+from swarm.testing import probe
+from swarm.testing.requests import agent_request as request
 
 MODULE_TYPE = "agent"
 
-SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
-
-
-def request(tmp_path, run_id="1", time_limit=30.0):
-    wc = tmp_path / "wc"
-    wc.mkdir(exist_ok=True)
-    (wc / "README.md").write_text("The answer is 42.\n", encoding="utf-8")
-    scratch = tmp_path / "scratch"
-    scratch.mkdir(exist_ok=True)
-    return {
-        "run_id": run_id,
-        "context": {"skill": "contract", "item_id": 1, "project": "contract", "state": "contract"},
-        "instructions": "Read README.md and report the answer.",
-        "inputs": "## request\n\nWhat is the answer?",
-        "feedback": None,
-        "schema": SCHEMA,
-        "time_limit": time_limit,
-        "server": {"url": "http://127.0.0.1:9/v1", "api_key": None},
-        "model": {"id": "contract-model", "context_window": 8192, "thinking": None},
-        "tools": ["read_files"],
-        "bridged_tools": [],
-        "tool_bridge": None,
-        "working_copy": str(wc),
-        "scratch": str(scratch),
-        "command_prefix": [],
-        "environment": worker_environment([]),
-    }
+LOOKUP: BridgedTool = {
+    "name": "lookup", "description": "Look up a value by its key.",
+    "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"], "additionalProperties": False},
+}
 
 
 def test_a_reported_result_is_returned(subject, tmp_path):
@@ -65,7 +52,7 @@ def test_a_run_that_never_reports_is_a_failure(subject, tmp_path):
 def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
     agent = subject.make("hang")
     outcome = {}
-    t = threading.Thread(target=lambda: outcome.update(out=agent.run(request(tmp_path, run_id="7", time_limit=60))))
+    t = threading.Thread(target=lambda: outcome.update(out=agent.run(request(tmp_path, run_id="7", time_limit=60.0))))
     t.start()
     time.sleep(0.5)
     started = time.monotonic()
@@ -79,6 +66,40 @@ def test_cancel_ends_a_running_worker_promptly(subject, tmp_path):
 def test_the_module_ends_a_run_that_outlives_its_time_limit(subject, tmp_path):
     agent = subject.make("hang")
     started = time.monotonic()
-    out = agent.run(request(tmp_path, run_id="8", time_limit=1))
+    out = agent.run(request(tmp_path, run_id="8", time_limit=1.0))
     assert out["ok"] is False
     assert time.monotonic() - started < 10
+
+
+def test_a_bridged_tool_reaches_swarm_through_the_tool_bridge(subject, tmp_path):
+    agent = subject.make("tool_call")
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def serve(name: str, args: dict[str, Any]) -> Any:
+        calls.append((name, args))
+        return {"value": "42"}
+
+    bridge = ToolBridge()
+    try:
+        token = bridge.grant({"lookup"}, serve)
+        out = agent.run(request(tmp_path, bridged_tools=[LOOKUP], tool_bridge={"url": bridge.url, "token": token}))
+    finally:
+        bridge.close()
+    assert out["ok"] is True, out
+    assert calls == [("lookup", {"key": "answer"})]
+
+
+def test_a_worker_process_starts_in_the_working_copy_behind_the_command_prefix_with_the_environment_it_is_given(
+        subject, tmp_path, monkeypatch):
+    monkeypatch.setenv("SWARM_CONTRACT_OPERATORS_OWN", "a credential of the operator's")
+    agent = subject.make("worker_process")
+    started_file = tmp_path / "started.json"
+    req = request(tmp_path, command_prefix=probe.prefix(str(started_file)),
+                  environment={**worker_environment([]), "SWARM_CONTRACT_GIVEN": "yes"})
+    out = agent.run(req)
+    assert out["ok"] is True, out
+    assert started_file.exists(), "the worker's process was not started behind the command prefix"
+    started = json.loads(started_file.read_text())
+    assert Path(started["cwd"]).resolve() == Path(req["working_copy"]).resolve()
+    assert started["environment"]["SWARM_CONTRACT_GIVEN"] == "yes"
+    assert "SWARM_CONTRACT_OPERATORS_OWN" not in started["environment"]

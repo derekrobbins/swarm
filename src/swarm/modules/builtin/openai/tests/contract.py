@@ -1,7 +1,6 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 from swarm.testing.http import RecordedServer, Response
 
 REPLIES = {
@@ -16,5 +15,5 @@ def arrange(module_type, scenario, tmp_path):
         return None
     server = RecordedServer({("POST", "/v1/chat/completions"): REPLIES[scenario]})
     here = Path(__file__).resolve().parents[1]
-    module = load_module(ModuleDir(path=here, manifest=read_manifest(here), builtin=True), "contract", {})
+    module = load_module(here)
     return module, server.url + "/v1"

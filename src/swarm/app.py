@@ -14,10 +14,11 @@ from swarm.config import (
 )
 from swarm.db import Db
 from swarm.engine import validate_project
-from swarm.items import effective_impact, item_label
+from swarm.facts import fact_type
+from swarm.items import Lifecycle, effective_impact, item_label
 from swarm.project import ProjectContext
 from swarm.errors import SwarmError
-from swarm.modules.contracts import CODE_HOSTING, ISSUE_TRACKING, PROJECT_MANAGEMENT, VERSION_CONTROL
+from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL
 from swarm.modules.registry import ModuleLibrary, ProjectModules
 from swarm.paths import Paths, default_paths
 from swarm.servers import ServerPool
@@ -51,10 +52,12 @@ class Swarm:
         self.paths.ensure()
         self.db = Db(self.paths.db_file)
         self._lock = threading.Lock()
+        self._pool: ServerPool | None = None
+        self._bridge: ToolBridge | None = None
 
     def close(self) -> None:
-        if "bridge" in self.__dict__:
-            self.bridge.close()
+        if self._bridge is not None:
+            self._bridge.close()
         self.db.close()
 
     # Shared machinery
@@ -67,13 +70,20 @@ class Swarm:
     def library(self) -> ModuleLibrary:
         return ModuleLibrary(self.central.get("module_sources") or [])
 
-    @cached_property
+    @property
     def pool(self) -> ServerPool:
-        return ServerPool(load_config(self.paths.config_file).model_servers)
+        with self._lock:
+            if self._pool is None:
+                self._pool = ServerPool(load_config(self.paths.config_file).model_servers)
+            return self._pool
 
-    @cached_property
+    @property
     def bridge(self) -> ToolBridge:
-        return ToolBridge()
+        """Started when the first worker needs a bridged tool."""
+        with self._lock:
+            if self._bridge is None:
+                self._bridge = ToolBridge()
+            return self._bridge
 
     def project_row(self, name: str) -> Any:
         row = self.db.project(name)
@@ -105,38 +115,14 @@ class Swarm:
             raise SwarmError(f"no item {item_id}")
         return item
 
-    def mirror(self, project: ProjectContext, item_id: int) -> None:
-        """Mirror an item outward. Mirroring is a convenience: a failure never affects the item."""
-        item = self.db.item(item_id)
-        if item is None:
-            return
-        data = {
-            "id": item["id"], "project": project.row["name"], "title": item_label(item),
-            "request": item["request"], "kind": item["kind"], "impact": effective_impact(item),
-            "state": item["state"], "stalled": bool(item["stalled"]), "stalled_reason": item["stalled_reason"],
-            "parent_id": item["parent_id"],
-            "finished": item["state"] in project.config.states and project.state(item["state"]).is_terminal,
-        }
-        for module_type in (ISSUE_TRACKING, PROJECT_MANAGEMENT):
-            if not project.modules.has(module_type):
-                continue
-            try:
-                module = project.modules.get(module_type)
-                ext = self.db.mirror_id(item_id, module_type)
-                if module_type == ISSUE_TRACKING:
-                    out = module.mirror_issue(project.repository_path, data, ext)
-                else:
-                    out = module.mirror_card(project.repository_path, data, list(project.config.states), ext)
-                self.db.set_mirror_id(item_id, module_type, str(out["external_id"]))
-            except Exception as e:
-                self.db.add_event(item_id, "mirror_failed", f"{module_type}: {type(e).__name__}: {e}")
-
-    def _mirror_quietly(self, project_id: int, item_id: int) -> None:
+    def lifecycle(self, project_id: int) -> Lifecycle:
+        """The item lifecycle for a project. A configuration that cannot be read must not
+        stop the operator changing items; then nothing is mirrored."""
         try:
-            project = self.project(project_id)
+            project: ProjectContext | None = self.project(project_id)
         except Exception:
-            return
-        self.mirror(project, item_id)
+            project = None
+        return Lifecycle(self.db, project)
 
     # Commands
 
@@ -157,9 +143,8 @@ class Swarm:
         vc = modules.get(VERSION_CONTROL)
         main = vc.create_repository(str(folder))["main_branch"]
         pid = self.db.add_project(name, str(folder), str(folder), main)
-        published = None
-        if modules.has(CODE_HOSTING):
-            published = modules.get(CODE_HOSTING).publish(str(folder), name)
+        hosting = modules.get(CODE_HOSTING)
+        published = hosting.publish(str(folder), name) if hosting else None
         return {"id": pid, "name": name, "folder": str(folder), "main_branch": main, "published": published}
 
     # Commands the configuration defines
@@ -187,38 +172,19 @@ class Swarm:
     def _create(self, effect: CreateEffect, row: Any, text: str | None) -> int:
         if not text or not text.strip():
             raise SwarmError("say what the item is")
-        item_id = self.db.add_item(row["id"], text.strip(), effect.state, kind=effect.kind)
-        self._mirror_quietly(row["id"], item_id)
-        return item_id
+        return self.lifecycle(row["id"]).create(row["id"], text.strip(), effect.state, kind=effect.kind)
 
     def _set(self, name: str, effect: SetEffect, project: ProjectContext, item: Any, text: str | None, option: int | None) -> None:
         if item["state"] not in effect.states:
             raise SwarmError(f"item {item['id']} is in {item['state']!r}, not waiting for {name!r}")
-        value: Any
-        if project.config.facts[effect.fact].type == "boolean":
-            word = (text or "").strip().lower()
-            if option is not None or word not in ("yes", "no"):
-                raise SwarmError("answer yes or no")
-            value = word == "yes"
-        elif (option is None) == (text is None or not text.strip()):
-            raise SwarmError("give one of an option number or your own text")
-        elif option is not None:
-            choices = self.db.facts(item["id"]).get(effect.choices) if effect.choices else None
-            if not choices:
-                raise SwarmError(f"item {item['id']} has no options to choose from; give your own text")
-            if not 1 <= option <= len(choices):
-                raise SwarmError(f"choose an option from 1 to {len(choices)}")
-            value = choices[option - 1]
-        else:
-            assert text is not None
-            value = text.strip()
+        choices = self.db.facts(item["id"]).get(effect.choices) if effect.choices else None
+        value = fact_type(project.config.facts[effect.fact]).answer(text, option, choices)
         self.db.set_fact(item["id"], effect.fact, value)
         self.db.add_event(item["id"], name, f"{effect.fact} set by the operator")
-        self.db.set_item(item["id"], rest_until=0)
-        self.mirror(project, item["id"])
+        Lifecycle(self.db, project).wake(item["id"])
 
     def _move(self, name: str, effect: MoveEffect, project: ProjectContext, item: Any) -> list[int]:
-        states = project.config.states
+        states, items = project.config.states, Lifecycle(self.db, project)
         affected = []
         stack = [item["id"]]
         while stack:
@@ -229,12 +195,8 @@ class Swarm:
                 continue
             for fact, value in effect.facts.items():
                 self.db.set_fact(row["id"], fact, value)
-            self.db.move(row["id"], row["state"], effect.state, f"{name} by the operator")
-            self.db.set_item(row["id"], stalled=0, stalled_reason=None)
-            for waiting in self.db.dependents(row["id"]):  # items waiting on this one look again
-                self.db.set_item(waiting, rest_until=0)
+            items.move(row["id"], effect.state, f"{name} by the operator")
             affected.append(row["id"])
-            self.mirror(project, row["id"])
         return affected
 
     # Commands on Swarm itself
@@ -243,17 +205,15 @@ class Swarm:
         item = self.item_row(item_id)
         if not item["stalled"]:
             raise SwarmError(f"item {item_id} is not stalled")
-        self.db.set_item(item_id, stalled=0, stalled_reason=None, rest_until=0, visit_epoch=self.db.last_transition_id(item_id))
+        self.lifecycle(item["project_id"]).start_afresh(item_id)
         self.db.add_event(item_id, "retry", "cleared by the operator")
-        self._mirror_quietly(item["project_id"], item_id)
 
     def set_impact(self, item_id: int, impact: int) -> None:
         if not 1 <= impact <= 5:
             raise SwarmError("impact is from 1 to 5")
         item = self.item_row(item_id)
-        self.db.set_item(item_id, impact_override=impact)
+        self.lifecycle(item["project_id"]).override_impact(item_id, impact)
         self.db.add_event(item_id, "impact", f"set to {impact} by the operator")
-        self._mirror_quietly(item["project_id"], item_id)
 
     # Views
 
@@ -280,7 +240,7 @@ class Swarm:
                     facts = self.db.facts(i["id"])
                     entry["awaiting"] = {
                         "command": name,
-                        "yes_no": effect.fact in facts_table and facts_table[effect.fact].type == "boolean",
+                        "yes_no": effect.fact in facts_table and fact_type(facts_table[effect.fact]).yes_no,
                         "choices": facts.get(effect.choices) if effect.choices else None,
                         "shows": {f: facts[f] for f in effect.shows if f in facts},
                     }

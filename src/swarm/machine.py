@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from swarm.errors import ConfigError
+from swarm.modules.contracts import CheckedItem
 
 
 @dataclass
@@ -44,7 +45,7 @@ class ItemView:
     children: list[Related] = field(default_factory=list)
     blockers: list[Related] = field(default_factory=list)
 
-    def as_data(self) -> dict[str, Any]:
+    def as_data(self) -> CheckedItem:
         return {
             "id": self.id, "kind": self.kind, "state": self.state, "impact": self.impact,
             "parent_id": self.parent_id, "origin": self.origin, "depth": self.depth, "facts": self.facts,
@@ -126,7 +127,7 @@ _WITH_ARG: dict[str, Callable[[ItemView, Any], bool]] = {
 
 CHECK_NAMES = sorted([*_NO_ARG, *_OPTIONAL_ARG, *_WITH_ARG])
 
-ModuleCheck = Callable[[dict[str, Any], Any], bool]
+ModuleCheck = Callable[[CheckedItem, Any], bool]
 
 
 def validate_requirements(entries: list[Any], where: str, module_checks: dict[str, ModuleCheck] | None = None) -> None:

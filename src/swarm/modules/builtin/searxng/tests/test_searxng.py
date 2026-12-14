@@ -1,14 +1,13 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 from swarm.testing.http import RecordedServer, Response
 
 HERE = Path(__file__).resolve().parents[1]
 
 
 def _module(url):
-    return load_module(ModuleDir(path=HERE, manifest=read_manifest(HERE), builtin=True), "t", {"url": url})
+    return load_module(HERE, {"url": url})
 
 
 def test_search_asks_searxng_for_json_and_respects_the_limit():

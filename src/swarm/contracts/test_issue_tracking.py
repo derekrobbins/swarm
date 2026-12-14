@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from swarm.testing.requests import mirrored_item
+
 MODULE_TYPE = "issue_tracking"
 
-ITEM = {"id": 1, "project": "contract", "title": "A title", "request": "Do a thing", "kind": "feature",
-        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_id": None, "finished": False}
+ITEM = mirrored_item()
 
 
 def test_an_item_becomes_an_issue_and_later_updates_the_same_issue(subject, tmp_path):

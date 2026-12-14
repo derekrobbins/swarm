@@ -9,7 +9,7 @@ from typing import Any
 from swarm.config import Config, StateDef
 from swarm.errors import ConfigError, Stall
 from swarm.machine import ModuleCheck
-from swarm.modules.contracts import SANDBOX, VERSION_CONTROL
+from swarm.modules.contracts import SANDBOX, VERSION_CONTROL, Sandbox, VersionControl
 from swarm.modules.registry import ProjectModules
 from swarm.skills import Skill
 
@@ -37,7 +37,7 @@ class ProjectContext:
         return self.repository["main_branch"]
 
     @property
-    def vc(self) -> Any:
+    def vc(self) -> VersionControl:
         """The Version Control module."""
         return self.modules.get(VERSION_CONTROL)
 
@@ -49,7 +49,7 @@ class ProjectContext:
             raise Stall(f"no skill named {name!r}")
         return self.skills[name]
 
-    def sandbox(self) -> Any:
+    def sandbox(self) -> Sandbox | None:
         """The configured Sandbox module, or None if none is configured. Raises if it is configured
         but cannot run here: agent workers never fall back to running unconfined."""
         sandbox = self.modules.get(SANDBOX)

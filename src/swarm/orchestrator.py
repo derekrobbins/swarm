@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from swarm.engine import Transition
-from swarm.items import effective_impact
+from swarm.items import Lifecycle, effective_impact
 from swarm.project import ProjectContext
-from swarm.workers import choose_model
+from swarm.workers import first_servers
 from swarm.errors import SwarmError
 from swarm.machine import distance_to_end
 
@@ -59,7 +59,7 @@ class Orchestrator:
     def startup(self) -> dict[int, ProjectContext]:
         """Release leftover claims, refuse bad modules or configuration, and clear leftover working copies."""
         self.db.release_all_claims()
-        self.db.x("UPDATE items SET rest_until=0")
+        self.db.wake_all()
         contexts = {}
         for p in self.db.projects():
             try:
@@ -123,7 +123,7 @@ class Orchestrator:
                 if item["claim"] is not None or item["stalled"] or item["id"] in self.running:
                     continue
                 if item["state"] not in states:
-                    self.db.stall(item["id"], f"its state {item['state']!r} is no longer in the configuration")
+                    Lifecycle(self.db, project).stall(item["id"], f"its state {item['state']!r} is no longer in the configuration")
                     continue
                 state = states[item["state"]]
                 if state.is_terminal:
@@ -137,18 +137,10 @@ class Orchestrator:
         out.sort(key=lambda c: c[0])
         return out
 
-    def first_servers(self, project: ProjectContext, state: str) -> list[str] | None:
-        """The model servers the state's first worker can use, or None if it starts with no worker."""
-        step = project.state(state).work()[0]
-        if not step.skill or step.skill not in project.skills:
-            return None
-        model = choose_model(project.config, project.skills[step.skill])
-        return model.model.servers if model else None
-
     def dispatch(self, until_idle: bool) -> int:
         n = 0
         for _, project, item in self.candidates(until_idle):
-            servers = self.first_servers(project, item["state"])
+            servers = first_servers(project, item["state"])
             lease = None
             if servers is not None:
                 lease = self.swarm.pool.try_acquire(servers)

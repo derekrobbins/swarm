@@ -14,6 +14,7 @@ from typing import Any
 
 from swarm.environment import worker_environment
 from swarm.errors import Stall
+from swarm.facts import write_files
 from swarm.items import ItemContext, item_label
 from swarm.project import PROTECTED_DIR
 from swarm.skills import WorkingCopyKind
@@ -83,10 +84,7 @@ class WorkingCopies:
             vc.create_working_copy(repository, str(path), leaf, True)
             facts = self.db.facts(self.item.id)
             for fact in write_facts:
-                for f in facts.get(fact) or []:
-                    target = path / f["path"]
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(f["content"], encoding="utf-8")
+                write_files(path, facts.get(fact) or [])
         elif kind == "item" and vc.branch_exists(repository, leaf):
             vc.create_working_copy(repository, str(path), leaf, False)
         else:

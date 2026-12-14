@@ -2,12 +2,12 @@ import os
 import subprocess
 from pathlib import Path
 
+from swarm.testing.requests import mirrored_item
 from swarm.testing.siblings import load_sibling
 
 make = load_sibling(__file__, "contract").make
 
-ITEM = {"id": 7, "project": "app", "title": "Add a greeting", "request": "say hello", "kind": "feature",
-        "impact": 3, "state": "classify", "stalled": False, "stalled_reason": None, "parent_id": None, "finished": False}
+ITEM = mirrored_item(id=7, project="app", title="Add a greeting", request="say hello")
 
 
 def _repo(tmp_path, name="app"):

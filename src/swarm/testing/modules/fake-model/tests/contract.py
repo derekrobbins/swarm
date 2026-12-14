@@ -1,7 +1,6 @@
 from pathlib import Path
 
-from swarm.modules.loader import ModuleDir, load_module
-from swarm.modules.manifest import read_manifest
+from swarm.modules.loader import load_module
 
 RESPONSES = {
     "report": {"result": {"answer": "42"}},
@@ -17,4 +16,4 @@ def arrange(module_type, scenario, tmp_path):
         return None
     Script(tmp_path / "script").write({"contract": [RESPONSES[scenario]]})
     here = Path(__file__).resolve().parents[1]
-    return load_module(ModuleDir(path=here, manifest=read_manifest(here), builtin=False), "contract", {"script": str(tmp_path / "script")})
+    return load_module(here, {"script": str(tmp_path / "script")})

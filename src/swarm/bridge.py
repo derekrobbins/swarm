@@ -15,9 +15,11 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from swarm.modules.contracts import BridgedTool
+
 ToolHandler = Callable[[str, dict[str, Any]], Any]
 
-SEARCH_WEB_TOOL = {
+SEARCH_WEB_TOOL: BridgedTool = {
     "name": "search_web",
     "description": "Search the web. Returns results with title, url and snippet.",
     "parameters": {
@@ -29,7 +31,7 @@ SEARCH_WEB_TOOL = {
         "required": ["query"],
     },
 }
-FETCH_PAGE_TOOL = {
+FETCH_PAGE_TOOL: BridgedTool = {
     "name": "fetch_page",
     "description": "Fetch a web page as text. Only quotes from pages fetched with this tool can back a finding.",
     "parameters": {

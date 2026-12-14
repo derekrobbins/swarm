@@ -1,15 +1,17 @@
 """Finding, validating and loading modules.
 
-Swarm validates a module's manifest and the profile it is given before running any of the
-module's code, refuses a contract mismatch, and reports missing packages without
-installing them.
+`load_module` takes a module's directory and a profile and returns the module, ready to
+use. Before running any of the module's code it validates the manifest and the profile,
+refuses a contract mismatch, and reports missing packages without installing them.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,13 +25,18 @@ BUILTIN_DIR = Path(__file__).parent / "builtin"
 
 @dataclass(frozen=True)
 class ModuleDir:
+    """A module's directory and the manifest read from it."""
+
     path: Path
     manifest: Manifest
-    builtin: bool
 
     @property
     def name(self) -> str:
         return self.manifest.name
+
+
+def module_dir(path: Path) -> ModuleDir:
+    return ModuleDir(path=path, manifest=read_manifest(path))
 
 
 def _module_dirs_in(source: Path) -> list[Path]:
@@ -40,17 +47,15 @@ def _module_dirs_in(source: Path) -> list[Path]:
     return sorted(p for p in source.iterdir() if (p / MANIFEST_NAME).is_file())
 
 
-def discover(sources: list[Path], include_builtin: bool = True) -> dict[str, ModuleDir]:
+def discover(sources: list[Path]) -> dict[str, ModuleDir]:
     """Every module available: the built-in ones, then each source from the central configuration."""
     found: dict[str, ModuleDir] = {}
-    roots: list[tuple[Path, bool]] = [(BUILTIN_DIR, True)] if include_builtin else []
-    roots += [(Path(s).expanduser(), False) for s in sources]
-    for root, builtin in roots:
+    for root in [BUILTIN_DIR, *(Path(s).expanduser() for s in sources)]:
         for d in _module_dirs_in(root):
-            m = read_manifest(d)
-            if m.name in found:
-                raise ModuleError(f"two modules are named {m.name!r}: {found[m.name].path} and {d}")
-            found[m.name] = ModuleDir(path=d, manifest=m, builtin=builtin)
+            md = module_dir(d)
+            if md.name in found:
+                raise ModuleError(f"two modules are named {md.name!r}: {found[md.name].path} and {d}")
+            found[md.name] = md
     return found
 
 
@@ -62,6 +67,15 @@ def check_contracts(md: ModuleDir) -> None:
                 f"module {md.name!r} implements {module_type} contract {version}, "
                 f"but this Swarm speaks contract {expected}"
             )
+
+
+def preflight(md: ModuleDir) -> None:
+    """Refuse a module that cannot run here: it speaks another contract, or needs packages
+    that are not installed."""
+    check_contracts(md)
+    missing = missing_packages(md)
+    if missing:
+        raise ModuleError(f"module {md.name!r} needs packages that are not installed: {', '.join(missing)}")
 
 
 def missing_packages(md: ModuleDir) -> list[str]:
@@ -118,31 +132,34 @@ def _check_value(where: str, key: str, spec: SettingSpec, value: Any) -> None:
         raise ModuleError(f"{where}: setting {key!r} must be {spec.type}")
 
 
-def resolve_settings(md: ModuleDir, profile: dict[str, Any]) -> dict[str, Any]:
-    """Apply defaults and resolve {env: NAME} references. {login: NAME} is passed to the module."""
+def resolve_settings(md: ModuleDir, profile: dict[str, Any], environ: Mapping[str, str]) -> dict[str, Any]:
+    """Apply defaults and resolve {env: NAME} references from environ. {login: NAME} is passed to the module."""
     settings: dict[str, Any] = {}
     for key, spec in md.manifest.settings.items():
         value = profile.get(key, spec.default)
         if isinstance(value, dict) and set(value) == {"env"}:
-            value = os.environ.get(value["env"])
+            value = environ.get(value["env"])
         settings[key] = value
     return settings
 
 
-def load_module(md: ModuleDir, profile_name: str, profile: dict[str, Any]) -> Any:
-    """Validate and instantiate a module with one profile."""
+def load_module(directory: Path, profile: dict[str, Any] | None = None, *, profile_name: str = "default",
+                environ: Mapping[str, str] | None = None) -> Any:
+    """The module in `directory`, made with one profile of settings. `profile_name` is only
+    how the profile is named in a refusal; `environ` is where {env: NAME} secrets come
+    from, the process environment unless given."""
+    md = module_dir(directory)
+    profile = profile or {}
     check_contracts(md)
     validate_profile(md, profile_name, profile)
-    missing = missing_packages(md)
-    if missing:
-        raise ModuleError(
-            f"module {md.name!r} needs packages that are not installed: {', '.join(missing)}"
-        )
+    preflight(md)
     file_name, factory_name = md.manifest.entry.split(":")
     entry_file = md.path / file_name
     if not entry_file.is_file():
         raise ModuleError(f"module {md.name!r}: entry file {entry_file} not found")
-    mod_name = f"swarm_module_{md.name.replace('-', '_')}"
+    # Named for where the code is, so two modules of one name never share code.
+    where = hashlib.sha1(str(entry_file.resolve()).encode()).hexdigest()[:10]
+    mod_name = f"swarm_module_{md.name.replace('-', '_')}_{where}"
     if mod_name in sys.modules:
         py = sys.modules[mod_name]
     else:
@@ -159,4 +176,4 @@ def load_module(md: ModuleDir, profile_name: str, profile: dict[str, Any]) -> An
     factory = getattr(py, factory_name, None)
     if factory is None:
         raise ModuleError(f"module {md.name!r}: entry {md.manifest.entry} has no {factory_name}")
-    return factory(resolve_settings(md, profile))
+    return factory(resolve_settings(md, profile, os.environ if environ is None else environ))
