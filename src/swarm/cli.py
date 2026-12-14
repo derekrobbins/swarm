@@ -18,7 +18,8 @@ ITEM_HELP = "<project>#<number>, or just the number inside the project's folder"
 
 
 def _configured_commands() -> tuple[dict[str, CommandDef], str | None]:
-    """The commands the central configuration defines, and why there are none if it is broken."""
+    """The commands the central configuration defines, and why there are none if it is missing
+    or broken. Only module-test runs without one."""
     try:
         return load_config(default_paths().config_file).commands, None
     except SwarmError as e:
@@ -154,6 +155,9 @@ def main(argv: list[str] | None = None) -> int:
         from swarm.modules.testing import run_module_tests
 
         return run_module_tests(args.path, args.pytest_args)
+    if config_error:
+        print(f"swarm: {config_error}", file=sys.stderr)
+        return 1
     swarm: Swarm | None = None
     try:
         swarm = Swarm()
@@ -165,8 +169,6 @@ def main(argv: list[str] | None = None) -> int:
             case "new":
                 r = swarm.new_project(args.name)
                 print(f"Created project {r['name']} in {r['folder']}")
-                if config_error:
-                    print(f"swarm: note: {config_error}", file=sys.stderr)
             case "remove":
                 if not args.yes and not _confirm_remove(swarm, args.name, args.delete_folder):
                     print("swarm: nothing removed", file=sys.stderr)

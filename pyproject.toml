@@ -36,6 +36,7 @@ packages = ["src/swarm", "src/swarm_defaults"]
 testpaths = ["tests", "src/swarm/contracts", "src/swarm_defaults/modules"]
 pythonpath = ["tests"]
 addopts = "-q --import-mode=importlib -p no:cacheprovider"
+swarm_module_sources = ["package:swarm_defaults/modules"]
 
 [tool.pyright]
 include = ["src", "tests"]

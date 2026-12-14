@@ -161,24 +161,23 @@ Override one state in a project, or replace the whole machine.
 
 Skills are Markdown files holding the instructions for a job and how its worker runs
 (a harness session or one model call, model, tools, time limit, working copy). They are
-found in the directories `skill_sources` lists, and nowhere else. By default those are the
-default set in [src/swarm_defaults/skills/](src/swarm_defaults/skills/), then the central
-`skills/` directory, then a project's `.swarm/skills/`; a later file of the same name
-replaces an earlier one:
+found in the directories `skill_sources` lists, and nowhere else. In the included
+configuration those are the central `skills/` directory, then a project's `.swarm/skills/`;
+a later file of the same name replaces an earlier one:
 
 ```yaml
 skill_sources:
-  - "{defaults}/skills"          # leave this out to use none of the default skills
   - "{config_dir}/skills"
   - "{project}/.swarm/skills"
 ```
 
-`{defaults}` is the directory holding the default configuration, `{config_dir}` the one
-holding the central configuration, and `{project}` the project's folder. A configuration
-file may also say what differs on one platform, under `platforms: {linux: {...}}`.
+`{config_dir}` is the directory holding the central configuration, `{project}` the
+project's folder, and `package:<package>/<path>` a directory inside an installed package. A
+configuration file may also say what differs on one platform, under
+`platforms: {linux: {...}}`.
 
-The default set as a whole (configuration, skills and modules) is one directory. Set
-`SWARM_DEFAULTS` to another directory holding a `config.yaml` to start from your own.
+The central configuration is the whole configuration: nothing lies under it, and a setting
+it leaves out is an error (ADR 0012). Swarm refuses to run until it exists.
 
 ## Modules
 
@@ -194,7 +193,7 @@ yours. Modules are found only in the directories `module_sources` lists in the c
 configuration, so add yours after the default set:
 
 ```yaml
-module_sources: ["{defaults}/modules", ~/swarm-modules]
+module_sources: ["package:swarm_defaults/modules", ~/swarm-modules]
 ```
 
 a harness worker's process can count on reading three places, whatever the Sandbox hides: its

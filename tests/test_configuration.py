@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from driver import LEAF, Driver
-from swarm.config import Limits, ModelServer, default_configuration, defaults_dir
+from driver import INCLUDED, LEAF, Driver, included_configuration
+from swarm.config import Limits, ModelServer
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -36,7 +36,7 @@ CUSTOM_TRIAGE = textwrap.dedent("""\
 
 
 def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
-    defaults = default_configuration()
+    defaults = included_configuration()
     h.write_project_config({
         "verification": PASS,
         "kinds": ["inquiry", "chore"],
@@ -74,7 +74,7 @@ def test_a_completely_different_state_machine_runs_from_configuration_alone(h):
 
 
 def _one_skill_machine(h, skill_text: str, **extra) -> None:
-    defaults = default_configuration()
+    defaults = included_configuration()
     h.write_project_config({
         "verification": PASS,
         "facts": {**{f: None for f in defaults["facts"]}, "reply": {"type": "text", "description": "The reply."}},
@@ -110,7 +110,7 @@ def test_version_control_is_required_by_every_machine(h):
 
 
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
-    strict = (defaults_dir() / "skills" / "review.md").read_text()
+    strict = (INCLUDED / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
     h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
     h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
@@ -133,7 +133,7 @@ def test_a_configuration_change_takes_effect_when_saved_without_merging_anything
 
 
 def test_skills_are_overridden_centrally_and_then_per_project(h):
-    shipped = (defaults_dir() / "skills" / "classify.md").read_text()
+    shipped = (INCLUDED / "skills" / "classify.md").read_text()
     h.write_skill(h.home / "config" / "skills", "classify", shipped.replace("You classify", "CENTRAL classify"))
     h.script.write(LEAF)
     h.propose("a")
@@ -201,10 +201,31 @@ def test_a_skill_must_give_its_time_limit(h):
 
 
 def test_a_limit_left_out_of_the_configuration_is_refused():
-    limits = dict(default_configuration()["limits"])
+    limits = dict(included_configuration()["limits"])
     del limits["visit_limit"]
     with pytest.raises(ValidationError, match="visit_limit"):
         Limits.model_validate(limits)
+
+
+def test_nothing_lies_under_the_central_configuration(h):
+    del h.central["states"]
+    h.write_central()
+    out = h.cli("status", expect=1)
+    assert "is invalid" in out and "states" in out
+    h.write_central(states=included_configuration()["states"])
+    del h.central["limits"]["visit_limit"]
+    h.write_central()
+    out = h.cli("status", expect=1)
+    assert "is invalid" in out and "visit_limit" in out
+
+
+def test_without_a_configuration_every_command_but_init_says_to_run_init(h):
+    central = h.home / "config" / "config.yaml"
+    central.unlink()
+    said = f"swarm: no configuration at {central}; run `swarm init` to start from the included one"
+    for command in (["status"], ["new", "other"], ["propose", "app", "say hello"]):
+        assert said in h.cli(*command, expect=1)
+    assert not h.project_folder("other").exists()
 
 
 def test_a_model_server_must_say_how_many_slots_it_has():

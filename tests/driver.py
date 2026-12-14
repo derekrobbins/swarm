@@ -5,18 +5,29 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from swarm.cli import main
+from swarm.config import deep_merge
 from swarm.testing.script import Script
 
 FAKES_DIR = Path(__file__).resolve().parents[1] / "src" / "swarm" / "testing" / "modules"
+
+# The included set. Swarm's code never names it; the tests may.
+INCLUDED = Path(str(resources.files("swarm_defaults")))
+
+
+def included_configuration() -> dict[str, Any]:
+    """The included config.yaml, as written."""
+    return yaml.safe_load((INCLUDED / "config.yaml").read_text(encoding="utf-8"))
 
 
 def verify_file_exists(name: str) -> str:
@@ -50,12 +61,18 @@ class Driver:
         self.script.write({})
         self.hosting_state = tmp_path / "hosting.json"
         self.mirror_state = tmp_path / "mirror.json"
-        self.central: dict[str, Any] = {
+        # The central configuration is the included one, as `swarm init` would copy it,
+        # with these settings over it. Its platform settings are left out so every platform
+        # runs the same machine.
+        included = included_configuration()
+        included.pop("platforms", None)
+        shutil.copytree(INCLUDED / "skills", self.home / "config" / "skills", dirs_exist_ok=True)
+        self.central: dict[str, Any] = deep_merge(included, {
             "projects_dir": str(tmp_path / "projects"),
             "model_servers": {"gpu": {"url": "http://model.invalid/v1", "slots": 1}},
             "models": {"m": {"id": "fake-model", "servers": ["gpu"], "context_window": 8192}},
             "default_model": "m",
-            "module_sources": ["{defaults}/modules", str(FAKES_DIR)],
+            "module_sources": ["package:swarm_defaults/modules", str(FAKES_DIR)],
             "profiles": {
                 "fake-harness": {"default": {"script": str(self.script.dir)}},
                 "fake-web-search": {"default": {"pages": {}}},
@@ -69,18 +86,16 @@ class Driver:
                 "sandbox": None,
             },
             "limits": {"poll_interval": 0, "time_limit_grace": 0.2, "worker_retries": 1, "validation_retries": 1},
-        }
+        })
         self.write_central()
 
     # Configuration
 
     def write_central(self, **overrides: Any) -> None:
-        from swarm.config import deep_merge
-
         self.central = deep_merge(self.central, overrides)
         path = self.home / "config" / "config.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.safe_dump(self.central), encoding="utf-8")
+        path.write_text(yaml.safe_dump(self.central, sort_keys=False), encoding="utf-8")
 
     def project_folder(self, name: str = "app") -> Path:
         return self.tmp / "projects" / name

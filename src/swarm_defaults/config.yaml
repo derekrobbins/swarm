@@ -1,6 +1,7 @@
-# Swarm's default configuration. The central configuration overrides it key by key,
-# and a project's .swarm/config.yaml overrides that. Mappings merge (so the state machine
-# merges per state); lists are replaced whole.
+# Swarm's included configuration: a whole central configuration, with nothing under it.
+# A setting left out of it is an error, not a value Swarm supplies. A project's
+# .swarm/config.yaml overrides it key by key: mappings merge (so the state machine merges
+# per state); lists are replaced whole.
 #
 # Nothing below is built into Swarm's code: the states, their order, the kinds, the
 # commands' entry states, and where skills and modules are found are all ordinary
@@ -12,21 +13,19 @@ model_servers: {}
 models: {}
 default_model: null
 
-# Where skills and modules are found: a list of directories. Swarm looks nowhere else, so a
-# configuration that gives its own list keeps the default set only by naming it again.
-# {defaults} is the directory holding this file, {config_dir} the directory holding the
-# central configuration, and {project} a project's folder.
+# Where skills and modules are found: a list of directories. Swarm looks nowhere else.
+# {config_dir} is the directory holding the central configuration, {project} a project's
+# folder, and package:<package>/<path> a directory inside an installed package.
 #
 # Skills: a later directory's file replaces an earlier one's of the same name; a directory
 # that does not exist is skipped.
 skill_sources:
-  - "{defaults}/skills"
   - "{config_dir}/skills"
   - "{project}/.swarm/skills"
 
 # Modules: each directory is one module or holds modules. Central configuration only.
 module_sources:
-  - "{defaults}/modules"
+  - "package:swarm_defaults/modules"
 
 profiles: {}
 

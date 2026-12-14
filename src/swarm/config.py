@@ -1,21 +1,22 @@
-"""Configuration: the default configuration, the central file, and each project's .swarm/config.yaml.
+"""Configuration: the central file, and each project's .swarm/config.yaml.
 
-Each layer overrides the one before it key by key: mappings merge, lists are replaced
-whole, so the state machine merges per state. A project may not add module sources,
-profiles, model servers or models (ADR 0007).
+The central configuration is the whole configuration: nothing lies under it, and a setting
+it leaves out is an error, not a value hidden in Swarm's code (ADR 0012). A project's file
+overrides it key by key: mappings merge, lists are replaced whole, so the state machine
+merges per state. A project may not add module sources, profiles, model servers or models
+(ADR 0007).
 
-The default configuration is not part of Swarm's code. It is a file in a directory beside
-Swarm (see `defaults_dir`), and it names where skills and modules are found, so Swarm
-itself holds no particular state, skill or module.
+Swarm holds no particular state, skill or module: the configuration names where skills and
+modules are found, as directories or as an installed package's directory.
 """
 
 from __future__ import annotations
 
 import copy
-import os
 import sys
 from importlib import resources
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
 import yaml
@@ -27,8 +28,7 @@ from swarm.facts import FactDef, check_fact
 
 PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
-CONFIG_NAME = "config.yaml"
-DEFAULTS_ENV = "SWARM_DEFAULTS"
+PACKAGE_PREFIX = "package:"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
 
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
@@ -249,15 +249,6 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def defaults_dir() -> Path:
-    """The directory holding the default configuration and whatever it names: the set that
-    ships beside Swarm, or the directory $SWARM_DEFAULTS names."""
-    given = os.environ.get(DEFAULTS_ENV)
-    if given:
-        return Path(given).expanduser()
-    return Path(str(resources.files("swarm_defaults")))
-
-
 def _layer(path: Path) -> dict[str, Any]:
     """One configuration file, with what it says for this platform merged over the rest of it."""
     data = _read_yaml(path)
@@ -270,26 +261,43 @@ def _layer(path: Path) -> dict[str, Any]:
     return data
 
 
-def default_configuration() -> dict[str, Any]:
-    path = defaults_dir() / CONFIG_NAME
-    if not path.is_file():
-        raise ConfigError(f"no default configuration at {path}")
-    return _layer(path)
-
-
 def source_dirs(sources: list[str], config_dir: Path | None = None, project: Path | None = None) -> list[Path]:
-    """The directories a list of sources names. A source may start from a place named in
-    braces: {defaults}, and where they exist for it, {config_dir} and {project}."""
-    places = {"defaults": defaults_dir(), "config_dir": config_dir, "project": project}
+    """The directories a list of sources names. A source is a path that may start from a
+    place named in braces, {config_dir} and {project} where they exist for it, or an
+    installed package's directory, package:<package>/<path>."""
+    places = {"config_dir": config_dir, "project": project}
     known = {name: str(path) for name, path in places.items() if path is not None}
     dirs: list[Path] = []
     for source in sources:
+        check_source(source)
+        if source.startswith(PACKAGE_PREFIX):
+            dirs.append(_package_dir(source.removeprefix(PACKAGE_PREFIX)))
+            continue
         try:
             dirs.append(Path(source.format_map(known)).expanduser())
         except (KeyError, IndexError, ValueError) as e:
-            names = ", ".join("{" + name + "}" for name in known)
+            names = ", ".join("{" + name + "}" for name in known) or "no place"
             raise ConfigError(f"source {source!r} names a place Swarm does not know here; it may name {names}") from e
     return dirs
+
+
+def check_source(source: str) -> None:
+    """Refuse a source naming a place that no longer exists."""
+    try:
+        places = [field for _, field, _, _ in Formatter().parse(source) if field is not None]
+    except ValueError:
+        return  # malformed; source_dirs says what it may name
+    if "defaults" in places:
+        raise ConfigError("{defaults} is gone; name an installed package's directory as package:<package>/<path>")
+
+
+def _package_dir(spec: str) -> Path:
+    name, _, rest = spec.partition("/")
+    try:
+        root = resources.files(name)
+    except (ModuleNotFoundError, TypeError, ValueError) as e:
+        raise ConfigError(f"no installed package {name!r}") from e
+    return Path(str(root / rest)) if rest else Path(str(root))
 
 
 def project_config_dir(project_folder: Path) -> Path:
@@ -297,7 +305,10 @@ def project_config_dir(project_folder: Path) -> Path:
 
 
 def raw_central(central_file: Path) -> dict[str, Any]:
-    return deep_merge(default_configuration(), _layer(central_file))
+    """The central configuration as written, with what it says for this platform merged in."""
+    if not central_file.is_file():
+        raise ConfigError(f"no configuration at {central_file}; run `swarm init` to start from the included one")
+    return _layer(central_file)
 
 
 def load_config(central_file: Path, project_folder: Path | None = None) -> Config:
@@ -312,11 +323,16 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
         raw = deep_merge(raw, project)
     # A state, fact or command set to null is removed, so a configuration can replace the machine.
     for key in ("states", "facts", "commands"):
-        raw[key] = {k: v for k, v in (raw.get(key) or {}).items() if v is not None}
+        if isinstance(raw.get(key), dict):
+            raw[key] = {k: v for k, v in raw[key].items() if v is not None}
     if "agent" in (raw.get("modules") or {}):
         raise ConfigError("the agent module type is now harness")
     if "model" in (raw.get("modules") or {}):
         raise ConfigError("the model module type is gone; every worker runs through the harness")
+    for key in ("skill_sources", "module_sources"):
+        for source in raw.get(key) or []:
+            if isinstance(source, str):
+                check_source(source)
     try:
         config = Config.model_validate(raw)
     except ValidationError as e:
