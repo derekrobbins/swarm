@@ -55,7 +55,8 @@ The copy is yours, and nothing upstream changes it. Its first line records which
 `swarm-defaults` it came from; `swarm init --diff` shows, file by file, what the installed
 version would change in it, without changing anything. `swarm init --force` copies the
 included files again over the ones already there and leaves any file of your own, such as
-an extra skill or agent, alone; it keeps the `config.yaml` it replaces as `config.yaml.bak`.
+an extra skill or agent, alone; each file it replaces that you had changed, such as
+`config.yaml` or `machine.yaml`, it first keeps beside the copy as `<name>.bak`.
 When `config.yaml` already exists, `swarm init` only opens it.
 
 ## Configure

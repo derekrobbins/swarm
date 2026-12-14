@@ -43,47 +43,52 @@ def init(paths: Paths, included: Included | None, *, force: bool, open_editor: C
     else:
         if included is None:
             raise SwarmError(f"this swarm has no included configuration to copy; write {target} yourself")
-        kept = _keep(target) if target.is_file() else None
-        _copy(included, paths.config_dir, force=force)
+        kept = _copy(included, paths.config_dir, force=force)
         said = f"Copied the included configuration ({included.name} {included.version}) to {paths.config_dir}"
-        if kept is not None:
-            said += f"\nKept the configuration it replaced as {kept}"
+        for replaced, backup in kept:
+            said += f"\nKept {replaced} as {backup}"
     if not open_editor(target):
         said += f"\nNo editor could be started; your configuration is {target}"
     return said
 
 
-def _keep(config: Path) -> Path:
-    """Copy the configuration about to be replaced to config.yaml.bak beside it, over any older
-    one, and return where it went."""
-    kept = config.with_name(config.name + ".bak")
+def _keep(path: Path) -> Path:
+    """Copy a file about to be replaced to <name>.bak beside it, over any older one, and return
+    where it went."""
+    kept = path.with_name(path.name + ".bak")
     try:
-        shutil.copyfile(config, kept)
+        shutil.copyfile(path, kept)
     except OSError as e:
-        raise SwarmError(f"could not keep {config} as {kept} before replacing it: {e.strerror or e}") from e
+        raise SwarmError(f"could not keep {path} as {kept} before replacing it: {e.strerror or e}") from e
     return kept
 
 
-def _copy(included: Included, config_dir: Path, *, force: bool) -> None:
-    """Write every file of the included tree under config_dir, at the same relative path.
-    A file already there is replaced only with `force`; no other file is touched. config.yaml
-    is written last, so that it exists only once the copy is complete, and a copy that fails
-    is finished by the next `swarm init`."""
+def _copy(included: Included, config_dir: Path, *, force: bool) -> list[tuple[Path, Path]]:
+    """Write every file of the included tree under config_dir, at the same relative path, and
+    return each file it replaced with different content, with where that file was kept.
+    A file already there is replaced only with `force`, and kept first as <name>.bak unless it
+    is already what would be written; no other file is touched. config.yaml is written last,
+    so that it exists only once the copy is complete, and a copy that fails is finished by the
+    next `swarm init`."""
     files = _files(included.config)
     config = files.pop(Path(CONFIG_FILE), None)
+    kept: list[tuple[Path, Path]] = []
     for rel, source in [*files.items(), *([(Path(CONFIG_FILE), config)] if config else [])]:
         target = config_dir / rel
         if target.is_file() and not force:
             continue
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
+            content = source.read_bytes()
             if rel == Path(CONFIG_FILE):
                 header = HEADER.format(name=included.name, version=included.version)
-                target.write_text(header + "\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
-            else:
-                target.write_bytes(source.read_bytes())
+                content = (header + "\n" + content.decode("utf-8")).encode("utf-8")
+            if target.is_file() and target.read_bytes() != content:
+                kept.append((target, _keep(target)))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
         except OSError as e:
             raise SwarmError(f"could not copy the included configuration to {target}: {e.strerror or e}") from e
+    return kept
 
 
 def _files(root: Path) -> dict[Path, Path]:
