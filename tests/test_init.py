@@ -189,3 +189,30 @@ def test_the_copied_configuration_runs_an_item_end_to_end(tmp_path, monkeypatch)
     item = h.propose()
     h.run()
     assert h.path(item)[-1] == "merge"
+
+
+def test_a_copy_that_fails_says_which_file_and_is_finished_by_the_next_init(home, editor):
+    config = home / "config"
+    (config / "skills" / "classify.md").mkdir(parents=True)  # in the way of a file
+    out = swarm("init", expect=1)
+    assert out.startswith("swarm: ") and str(config / "skills" / "classify.md") in out
+    assert "Traceback" not in out
+    assert not (config / "config.yaml").exists()  # written last: the copy is not complete
+    assert opened(editor) == []
+    (config / "skills" / "classify.md").rmdir()
+    assert swarm("init").startswith("Copied the included configuration")
+    for rel in included_files():
+        assert (config / rel).is_file(), rel
+    (config / "skills" / "review.md").unlink()
+    (config / "skills" / "review.md").mkdir()
+    out = swarm("init", "--force", expect=1)
+    assert out.startswith("swarm: ") and str(config / "skills" / "review.md") in out
+
+
+def test_a_windows_editor_path_keeps_its_backslashes(monkeypatch, tmp_path):
+    path = tmp_path / "config.yaml"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("VISUAL", r"C:\Tools\vim.exe")
+    assert editor_command(path) == [r"C:\Tools\vim.exe", str(path)]
+    monkeypatch.setenv("VISUAL", r'"C:\Program Files\Vim\gvim.exe" -f')
+    assert editor_command(path) == [r"C:\Program Files\Vim\gvim.exe", "-f", str(path)]

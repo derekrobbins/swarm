@@ -51,17 +51,24 @@ def init(paths: Paths, included: Included | None, *, force: bool, open_editor: C
 
 def _copy(included: Included, config_dir: Path, *, force: bool) -> None:
     """Write every file of the included tree under config_dir, at the same relative path.
-    A file already there is replaced only with `force`; no other file is touched."""
-    for rel, source in _files(included.config).items():
+    A file already there is replaced only with `force`; no other file is touched. config.yaml
+    is written last, so that it exists only once the copy is complete, and a copy that fails
+    is finished by the next `swarm init`."""
+    files = _files(included.config)
+    config = files.pop(Path(CONFIG_FILE), None)
+    for rel, source in [*files.items(), *([(Path(CONFIG_FILE), config)] if config else [])]:
         target = config_dir / rel
-        if target.exists() and not force:
+        if target.is_file() and not force:
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if rel == Path(CONFIG_FILE):
-            header = HEADER.format(name=included.name, version=included.version)
-            target.write_text(header + "\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
-        else:
-            target.write_bytes(source.read_bytes())
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if rel == Path(CONFIG_FILE):
+                header = HEADER.format(name=included.name, version=included.version)
+                target.write_text(header + "\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+            else:
+                target.write_bytes(source.read_bytes())
+        except OSError as e:
+            raise SwarmError(f"could not copy the included configuration to {target}: {e.strerror or e}") from e
 
 
 def _files(root: Path) -> dict[Path, Path]:
@@ -110,7 +117,11 @@ def editor_command(path: Path) -> list[str]:
     else the platform's way of opening a file."""
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
     if editor:
-        return [*shlex.split(editor), str(path)]
+        if sys.platform == "win32":  # backslashes are path separators; quotes still group
+            words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] == '"' else w for w in shlex.split(editor, posix=False)]
+        else:
+            words = shlex.split(editor)
+        return [*words, str(path)]
     if sys.platform == "darwin":
         return ["open", "-t", str(path)]
     if sys.platform == "win32":
