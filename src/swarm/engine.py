@@ -21,7 +21,7 @@ from swarm.db import now
 from swarm.environment import worker_environment
 from swarm.errors import ConfigError, Stall
 from swarm.findings import check_quote
-from swarm.items import ItemContext, effective_impact
+from swarm.items import ItemContext, Piece, effective_impact
 from swarm.machine import passes
 from swarm.modules.contracts import AGENT, MODEL
 from swarm.project import ProjectContext
@@ -138,6 +138,11 @@ class Transition:
                         last_error = feedback = validation_feedback(e)
                         self.db.end_run(run_id, "invalid", result=raw, error=last_error, log=log, ended_at=ended)
                         continue
+                    problem = self.check_references(writes, parsed)
+                    if problem:
+                        last_error = feedback = problem
+                        self.db.end_run(run_id, "invalid", result=raw, error=last_error, log=log, ended_at=ended)
+                        continue
                     if after is not None:
                         try:
                             after(parsed, wc, run_id)
@@ -200,6 +205,21 @@ class Transition:
             if token:
                 self.swarm.bridge.revoke(token)
 
+    def check_references(self, writes: list[str], result: BaseModel) -> str | None:
+        """Facts of type items must name items of this project outside this item's own tree."""
+        config, own = self.project.config, set(ItemContext(self.db, self.project, self.item.top_id()).tree())
+        problems = []
+        for name in writes:
+            if config.facts[name].type != "items":
+                continue
+            for item_id in getattr(result, name):
+                row = self.db.item(item_id)
+                if row is None or row["project_id"] != self.project.row["id"]:
+                    problems.append(f"- {name}: there is no item {item_id} in this project")
+                elif item_id in own:
+                    problems.append(f"- {name}: item {item_id} is part of this item's own work")
+        return "Your result named items it may not:\n" + "\n".join(problems) if problems else None
+
     # Recording results by fact type
 
     def record_result(self, writes: list[str], result: BaseModel, run_id: int, wc: Path | None) -> None:
@@ -217,7 +237,7 @@ class Transition:
                 case "questions":
                     self.raise_questions(name, value)
                 case "children":
-                    self.decompose(name, value)
+                    self.add_children(name, [Piece(c.title, c.description, c.blockers) for c in value])
                 case "findings":
                     kept = []
                     for f in value:
@@ -251,7 +271,9 @@ class Transition:
                 self.db.set_fact(question_id, fact, parts[part])
             self.swarm.mirror(self.project, question_id)
 
-    def decompose(self, via: str, children: list[Any]) -> None:
+    def add_children(self, via: str, children: list[Piece], kind: str | None = None) -> None:
+        """Decomposition: each piece becomes a child entering the state the `via` fact's
+        `creates` names, with blockers on earlier pieces, after any drafted files."""
         creates = self.project.config.facts[via].creates
         assert creates is not None
         db, row = self.db, self.item.row
@@ -270,11 +292,11 @@ class Transition:
             db.set_fact(self.item.id, files_first.fact, None)
         created: list[int] = []
         for child in children:
-            child_id = self._add_child(via, child.description, child.title, creates.state, creates.kind)
+            child_id = self._add_child(via, child.description, child.title, creates.state, kind or creates.kind)
             for b in child.blockers:
-                db.add_blocker(child_id, created[b])
+                db.add_blocker(child_id, created[b], via)
             if first is not None:
-                db.add_blocker(child_id, first)
+                db.add_blocker(child_id, first, via)
             created.append(child_id)
         for child_id in ([first] if first else []) + created:
             self.swarm.mirror(self.project, child_id)

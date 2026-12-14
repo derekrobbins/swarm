@@ -7,6 +7,8 @@ fact according to its type:
 
     text, text_list, boolean, integer, data,   the fact (data: any JSON object)
     files
+    items                                      the fact: numbers of other items in the same
+                                               project, outside this item's own tree
     option                                     the chosen entry of the list held by the
                                                fact named in `choices`
     kind, impact, title                        the item's kind, impact or title
@@ -77,7 +79,7 @@ def _children_type() -> Any:
 
 
 FIELD_TYPES = (
-    "text", "text_list", "boolean", "integer", "data", "option", "files",
+    "text", "text_list", "boolean", "integer", "data", "option", "files", "items",
     "kind", "impact", "title", "questions", "findings", "children",
 )
 
@@ -92,6 +94,8 @@ def _python_type(field_type: str, kinds: list[str]) -> Any:
             return bool
         case "integer":
             return int
+        case "items":
+            return list[int]
         case "data":
             return dict[str, Any]
         case "option":

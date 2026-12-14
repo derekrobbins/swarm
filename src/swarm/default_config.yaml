@@ -88,6 +88,13 @@ facts:
   pull_request: {type: data, description: "The pull request for the item's integration branch."}
   merged_to_main: {type: boolean, description: "The operator has merged the integration branch into main."}
   rejected: {type: boolean, description: "The operator rejected the item."}
+  # A constraint's or preference's conflicts with existing code and in-flight work.
+  main_code_conflicts: {type: text_list, description: "Each place in the main branch's code that does not follow it, as one piece of rework. Empty if none."}
+  inflight_code_conflicts: {type: items, description: "In-flight items whose already-written code does not follow it. Empty if none."}
+  inflight_plan_conflicts: {type: items, description: "In-flight items whose work still to be written would not follow it. Empty if none."}
+  rework_tradeoffs: {type: text, description: "The trade-offs between reworking the conflicting code and applying it only to work from now on."}
+  rework_recommended: {type: boolean, description: "True if you recommend reworking the conflicting code."}
+  rework_existing: {type: boolean, description: "The operator chose to rework existing code to follow it."}
   # A question item's facts.
   options: {type: text_list, description: "The possible answers."}
   recommended: {type: text, description: "The recommended answer."}
@@ -114,6 +121,12 @@ commands:
       states: [ask-operator]
       choices: options
       shows: [recommended, tradeoffs, consequential_reason, blind_answer, matched]
+  rework:
+    help: decide whether a constraint's conflicting code is reworked (yes) or left (no)
+    set:
+      fact: rework_existing
+      states: [ask-rework]
+      shows: [main_code_conflicts, inflight_code_conflicts, rework_tradeoffs, rework_recommended]
   reject:
     help: reject an item and its unfinished children
     move: {state: rejected, facts: {rejected: true}, descendants: true}
@@ -150,15 +163,54 @@ states:
     skill: expand
     reads: [request, kind, findings, questions.answer, parent.description, ancestors.spec]
     writes: [description, unknowns]
-    next: [grill-arch, research]
-    requires: [{kind_not: [research_question, question]}, {not: {fact_true: rejected}}, {blockers_in: [done]}, *answered]
+    next: [conflicts, grill-arch, research]
+    requires:
+      - {kind_not: [research_question, question]}
+      - {not: {fact_true: rejected}}
+      # A sibling it builds on must be done; a constraint it was sent back for must be
+      # finished either way, since a rejected constraint no longer applies.
+      - {blockers_in: {via: children, states: [done]}}
+      - {blockers_in: {via: inflight_plan_conflicts, states: [done, rejected]}}
+      - {blockers_in: {via: inflight_code_conflicts, states: [done, rejected]}}
+      - *answered
+
+  # A constraint or preference is checked against the main branch's code and against
+  # in-flight work before anything else is decided about it.
+  conflicts:
+    skill: find-conflicts
+    reads: [request, kind, description, findings, in_flight.title, in_flight.state, in_flight.description, in_flight.spec, in_flight.change]
+    writes: [main_code_conflicts, inflight_code_conflicts, inflight_plan_conflicts, rework_tradeoffs, rework_recommended]
+    next: [ask-rework, send-back, grill-arch]
+    requires: [{kind_is: [constraint, preference]}, top_level, {has_fact: description}, {fact_empty: unknowns}, {not: {completed: conflicts}}]
+
+  # Written code conflicts: the operator decides whether it is reworked (`swarm rework`).
+  ask-rework:
+    action: wait
+    next: [send-back, grill-arch]
+    requires:
+      - any: [[{fact_not_empty: main_code_conflicts}], [{fact_not_empty: inflight_code_conflicts}]]
+      - {no_fact: rework_existing}
+
+  # In-flight work that would not follow it waits for it, then is refined again. Work
+  # still to be written always does; written code only if the operator chose rework.
+  send-back:
+    steps:
+      - action: send_back
+        with: {items: inflight_plan_conflicts, state: queued, facts: &afresh {merged: null, merge_conflict: null, verification: null, review_passed: null, review_notes: null}}
+      - action: send_back
+        with: {items: inflight_code_conflicts, state: queued, facts: *afresh}
+        requires: [{fact_true: rework_existing}]
+    next: [grill-arch]
+    requires:
+      - any: [[{fact_not_empty: inflight_plan_conflicts}], [{fact_not_empty: inflight_code_conflicts}, {fact_true: rework_existing}]]
+      - &decided {any: [[{fact_empty: main_code_conflicts}, {fact_empty: inflight_code_conflicts}], [{has_fact: rework_existing}]]}
 
   grill-arch:
     skill: grill-arch
     reads: [request, kind, description, findings, questions.answer, parent.description]
     writes: [questions]
     next: [questions, grill]
-    requires: [{has_fact: description}, {fact_empty: unknowns}, *answered]
+    requires: [{has_fact: description}, {fact_empty: unknowns}, *decided, *answered]
 
   grill:
     skill: grill
@@ -179,26 +231,35 @@ states:
     skill: record
     reads: [request, description, questions.answer]
     writes: [drafts]
-    next: [spec]
+    next: [spec, record]
     requires: [{completed: grill}, *answered]
 
   spec:
     steps:
       - skill: spec
-        reads: [request, kind, description, findings, questions.answer, parent.spec, ancestors.description]
+        reads: [request, kind, description, findings, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
         writes: [spec, small_enough, size_reason]
+      # Reworking a constraint's conflicts on the main branch: one child per conflict,
+      # after the child that records the constraint.
+      # Code that does not follow a rule now in force is wrong: each piece is a bug.
+      - action: create_children
+        with: {from: main_code_conflicts, via: children, kind: bug}
+        requires: [{fact_true: rework_existing}, {fact_not_empty: main_code_conflicts}, {no_children: children}]
+      # An item that already has children (it was sent back) adds only what is missing.
       - skill: decompose
-        reads: [request, description, spec, size_reason, questions.answer]
+        reads: [request, description, spec, size_reason, questions.answer, children.title, children.state, children.spec]
         writes: [children]
-        requires: [{fact_false: small_enough}]
+        requires: [{fact_false: small_enough}, {any: [[{not: {fact_true: rework_existing}}], [{fact_empty: main_code_conflicts}]]}]
     next: [code, children]
-    requires: [{completed: record}, *answered]
+    # A constraint or preference is recorded in a steering document, drafted first.
+    requires: [{completed: record}, *answered, {any: [[{kind_not: [constraint, preference]}], [has_parent], [{fact_not_empty: drafts}]]}]
 
-  # A child waits here until its blockers are done.
+  # Waits until its blockers are finished, then is refined from expansion: a child after
+  # decomposition, or in-flight work sent back for a constraint.
   queued:
     action: wait
     next: [expand]
-    requires: [has_parent]
+    requires: [{not: {fact_true: rejected}}]
 
   children:
     action: wait

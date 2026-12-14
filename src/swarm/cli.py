@@ -37,7 +37,8 @@ def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
         else:
             s.add_argument("target", metavar="item")
         if c.set is not None:
-            g = s.add_mutually_exclusive_group(required=True)
+            s.add_argument("value", nargs="?", help="yes or no, when the answer is yes or no")
+            g = s.add_mutually_exclusive_group()
             g.add_argument("--option", type=int, help="the number of the option you choose")
             g.add_argument("--text", help="your own words")
 
@@ -89,7 +90,8 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
                     print(f"{indent}      {n}. {choice}")
                 for fact, value in awaiting["shows"].items():
                     print(f"{indent}    {fact}: {value}")
-                print(f"{indent}    reply with: swarm {awaiting['command']} {i['id']} --option N | --text \"...\"")
+                how = "yes | no" if awaiting["yes_no"] else ("--option N | --text \"...\"" if awaiting["choices"] else "--text \"...\"")
+                print(f"{indent}    reply with: swarm {awaiting['command']} {i['id']} {how}")
 
 
 def _print_history(h: dict[str, Any]) -> None:
@@ -132,7 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     swarm = Swarm()
     try:
         if getattr(args, "configured", False):
-            _print_command(swarm.command(args.command, args.target, getattr(args, "text", None), getattr(args, "option", None)))
+            text = getattr(args, "text", None) or getattr(args, "value", None)
+            _print_command(swarm.command(args.command, args.target, text, getattr(args, "option", None)))
             return 0
         match args.command:
             case "new":

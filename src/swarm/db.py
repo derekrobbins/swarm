@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE TABLE IF NOT EXISTS blockers (
     item_id INTEGER NOT NULL REFERENCES items(id),
     blocker_id INTEGER NOT NULL REFERENCES items(id),
+    via TEXT,  -- what made it a blocker: the fact that created the items, or that named them
     PRIMARY KEY (item_id, blocker_id)
 );
 CREATE TABLE IF NOT EXISTS facts (
@@ -252,11 +253,12 @@ class Db:
 
     def blockers(self, item_id: int) -> list[sqlite3.Row]:
         return self.q(
-            "SELECT i.* FROM blockers b JOIN items i ON i.id=b.blocker_id WHERE b.item_id=? ORDER BY i.id", (item_id,)
+            "SELECT i.*, b.via AS blocker_via FROM blockers b JOIN items i ON i.id=b.blocker_id"
+            " WHERE b.item_id=? ORDER BY i.id", (item_id,)
         )
 
-    def add_blocker(self, item_id: int, blocker_id: int) -> None:
-        self.x("INSERT OR IGNORE INTO blockers(item_id, blocker_id) VALUES (?,?)", (item_id, blocker_id))
+    def add_blocker(self, item_id: int, blocker_id: int, via: str | None = None) -> None:
+        self.x("INSERT OR IGNORE INTO blockers(item_id, blocker_id, via) VALUES (?,?,?)", (item_id, blocker_id, via))
 
     def set_item(self, item_id: int, **values: Any) -> None:
         cols = ", ".join(f"{k}=?" for k in values)

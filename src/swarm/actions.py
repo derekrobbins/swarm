@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from swarm.config import ACTIONS, Config
 from swarm.errors import ConfigError, Stall
-from swarm.items import item_label
+from swarm.items import ItemContext, Piece, item_label
 from swarm.machine import route
 from swarm.modules.contracts import CODE_HOSTING
 
@@ -164,6 +164,71 @@ class AwaitMerge:
         return Outcome.CONTINUE
 
 
+def _typed_fact(config: Config, where: str, settings: dict[str, Any], key: str, fact_type: str) -> None:
+    if config.facts[settings[key]].type != fact_type:
+        raise ConfigError(f"{where}: {key} must name a fact of type {fact_type}, not {settings[key]!r}")
+
+
+class SendBack:
+    """Send back the work of every item the `items` fact names: each unfinished item in
+    that item's top-level tree, questions aside, goes to `state` with this item as its
+    blocker, and starts afresh: its visit counts cleared and the optional `facts` set (null
+    clears one). The blocker records the `items` fact, so requirements can tell it apart
+    (`blockers_in: {via: ..., states: [...]}`)."""
+
+    def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
+        unknown = sorted(set(settings) - {"items", "state", "facts"})
+        if unknown or "items" not in settings or "state" not in settings:
+            raise ConfigError(f"{where}: takes `with: {{items: <fact>, state: <state>, facts: {{...}}}}`")
+        _fact_settings(config, where, {"items": settings["items"]}, ("items",))
+        _typed_fact(config, where, settings, "items", "items")
+        if settings["state"] not in config.states:
+            raise ConfigError(f"{where}: sends items to {settings['state']!r}, which is not a state")
+        for name in settings.get("facts") or {}:
+            if name not in config.facts:
+                raise ConfigError(f"{where}: sets fact {name!r}, which is not in the facts table")
+
+    def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
+        db, via, target, facts = t.db, settings["items"], settings["state"], settings.get("facts") or {}
+        named = [i for i in db.facts(t.item.id).get(via) or [] if db.item(i) is not None]
+        tops = dict.fromkeys(ItemContext(db, t.project, i).top_id() for i in named)
+        for top in tops:
+            for item_id in ItemContext(db, t.project, top).tree():
+                other = ItemContext(db, t.project, item_id)
+                if other.is_finished() or other.is_question():
+                    continue
+                db.add_blocker(item_id, t.item.id, via)
+                for name, value in facts.items():
+                    db.set_fact(item_id, name, value)
+                state = other.row["state"]
+                if state != target:
+                    db.move(item_id, state, target, f"sent back by item {t.item.id}")
+                db.set_item(item_id, stalled=0, stalled_reason=None, rest_until=0,
+                            visit_epoch=db.last_transition_id(item_id))
+                t.swarm.mirror(t.project, item_id)
+        return Outcome.CONTINUE
+
+
+class CreateChildren:
+    """Create one child per entry of the text-list fact `from`, through the children fact
+    `via` (so they enter its `creates` state, after any drafted files it carries first),
+    of the optional `kind` (otherwise as `via` creates them)."""
+
+    def validate(self, config: Config, where: str, settings: dict[str, Any]) -> None:
+        facts = {k: v for k, v in settings.items() if k != "kind"}
+        _fact_settings(config, where, facts, ("from", "via"))
+        _typed_fact(config, where, settings, "from", "text_list")
+        _typed_fact(config, where, settings, "via", "children")
+        if "kind" in settings and settings["kind"] not in config.kinds:
+            raise ConfigError(f"{where}: kind {settings['kind']!r} is not in kinds")
+
+    def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
+        entries = t.db.facts(t.item.id).get(settings["from"]) or []
+        if entries:
+            t.add_children(settings["via"], [Piece(None, e) for e in entries], settings.get("kind"))
+        return Outcome.CONTINUE
+
+
 def _pull_request_body(t: Transition) -> str:
     row = t.item.row
     lines = [row["request"], "", f"Swarm item {t.item.id}."]
@@ -176,5 +241,6 @@ def _pull_request_body(t: Transition) -> str:
 REGISTRY: dict[str, Action] = {
     "wait": Wait(), "set_facts": SetFacts(), "record_change": RecordChange(), "verify": Verify(),
     "merge_branch": MergeBranch(), "publish": Publish(), "await_merge": AwaitMerge(),
+    "send_back": SendBack(), "create_children": CreateChildren(),
 }
 assert set(REGISTRY) == set(ACTIONS), "every action named in configuration has an implementation"

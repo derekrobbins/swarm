@@ -13,8 +13,5 @@ structure, scope, scale, infrastructure and tech stack, and raise each as a ques
 - Each question gets two or more options, the option you recommend, and the trade-offs.
 - Ask only about decisions that change what gets built. Leave behaviour and detail for
   later; ask about architecture only.
-- For a constraint or preference, check whether it conflicts with existing code or work
-  in flight. If it does, ask whether to apply it broadly (rework what exists) or only to
-  future work, with the trade-offs of each.
 
 If nothing architectural is left open, return no questions.

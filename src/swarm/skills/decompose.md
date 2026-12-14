@@ -12,7 +12,9 @@ on its own, so each needs only a clear title and a description of what it must a
 - Record blockers: a child that needs another's work lists that child's index in
   blockers. A child's blockers may only be earlier children.
 - Together the children must cover the whole spec, with no overlap.
-- If a settled answer chose to apply a constraint broadly, make one child for the
-  steering-document edit and one for each piece of rework.
+- If the item already has children, it was sent back to be refined again: those
+  children stay. Add only the children for what they do not already cover, such as
+  reworking finished work to follow a new constraint. If nothing is missing, return one
+  child that checks the existing work against the spec.
 
 Prefer two to six children.

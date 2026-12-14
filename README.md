@@ -89,8 +89,13 @@ Nothing in Swarm's code knows its states, skills, facts or commands:
   worker's result schema is built from the facts its step writes.
 - **Questions are items.** Resolution (judge, blind answer, match, agree or ask you) is
   ordinary states over them.
-- **Commands** such as `propose`, `research`, `answer` and `reject` are configuration too:
-  each creates an item, sets a fact on an item waiting for you, or moves an item.
+- **Commands** such as `propose`, `research`, `answer`, `rework` and `reject` are
+  configuration too: each creates an item, sets a fact on an item waiting for you, or
+  moves an item.
+- **Constraints and preferences** are checked against the main branch's code and against
+  in-flight work. If written code conflicts, you choose with `swarm rework <id> yes|no`
+  whether it is reworked. In-flight work that would not follow the constraint waits for
+  it to be merged, then is refined again (ADR 0010).
 
 Override one state in a project, or replace the whole machine.
 

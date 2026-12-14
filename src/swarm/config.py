@@ -25,7 +25,10 @@ PROJECT_CONFIG_NAME = "config.yaml"
 CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models")
 
 # Swarm's own actions a step may perform. None is tied to a particular state, skill or fact.
-ACTIONS = ("wait", "set_facts", "record_change", "verify", "merge_branch", "publish", "await_merge")
+ACTIONS = (
+    "wait", "set_facts", "record_change", "verify", "merge_branch", "publish", "await_merge",
+    "send_back", "create_children",
+)
 
 # Commands that act on Swarm itself rather than on the state machine; configuration
 # defines every other command.
@@ -377,11 +380,12 @@ def _check_step(config: Config, where: str, step: Step) -> None:
 
 def check_readable(config: Config, name: str, where: str) -> None:
     """A step may read an item property, a fact, `completed:<state>`, and the same of its
-    parent (`parent.x`), its ancestors (`ancestors.x`) or the children a fact created (`<fact>.x`)."""
+    parent (`parent.x`), its ancestors (`ancestors.x`), the project's in-flight work
+    (`in_flight.x`) or the children a fact created (`<fact>.x`)."""
     if name in ITEM_PROPERTIES or name in config.facts or name.startswith("completed:"):
         return
     head, _, rest = name.partition(".")
-    if rest and (head in ("parent", "ancestors") or head in config.creating_facts()):
+    if rest and (head in ("parent", "ancestors", "in_flight") or head in config.creating_facts()):
         check_readable(config, rest, where)
         return
     raise ConfigError(f"{where} {name!r}, which is neither an item property nor in the facts table")

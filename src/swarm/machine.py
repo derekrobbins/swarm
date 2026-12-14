@@ -26,7 +26,7 @@ class Related:
     """A child or blocker as requirements see it."""
 
     state: str
-    via: str | None = None  # for a child: the fact whose value created it
+    via: str | None = None  # what related it: the fact that created the child, or made the blocker
 
 
 @dataclass
@@ -49,7 +49,7 @@ class ItemView:
             "id": self.id, "kind": self.kind, "state": self.state, "impact": self.impact,
             "parent_id": self.parent_id, "origin": self.origin, "depth": self.depth, "facts": self.facts,
             "children": [{"state": c.state, "via": c.via} for c in self.children],
-            "blockers": [{"state": b.state} for b in self.blockers],
+            "blockers": [{"state": b.state, "via": b.via} for b in self.blockers],
         }
 
     def fact(self, path: str) -> Any:
@@ -62,6 +62,9 @@ class ItemView:
 
     def children_via(self, via: str | None) -> list[Related]:
         return [c for c in self.children if via is None or c.via == via]
+
+    def blockers_via(self, via: str | None) -> list[Related]:
+        return [b for b in self.blockers if via is None or b.via == via]
 
 
 def _as_list(arg: Any) -> list[Any]:
@@ -81,6 +84,11 @@ def _states_and_via(arg: Any) -> tuple[list[str], str | None]:
 def _children_in(i: ItemView, arg: Any) -> bool:
     states, via = _states_and_via(arg)
     return all(c.state in states for c in i.children_via(via))
+
+
+def _blockers_in(i: ItemView, arg: Any) -> bool:
+    states, via = _states_and_via(arg)
+    return all(b.state in states for b in i.blockers_via(via))
 
 
 _NO_ARG: dict[str, Callable[[ItemView], bool]] = {
@@ -112,8 +120,8 @@ _WITH_ARG: dict[str, Callable[[ItemView, Any], bool]] = {
     "origin_is": lambda i, a: i.origin == a,
     # Every child (optionally only those a fact created) is in one of these states.
     "children_in": _children_in,
-    # Every blocker is in one of these states.
-    "blockers_in": lambda i, a: all(b.state in _as_list(a) for b in i.blockers),
+    # Every blocker (optionally only those a fact made) is in one of these states.
+    "blockers_in": _blockers_in,
 }
 
 CHECK_NAMES = sorted([*_NO_ARG, *_OPTIONAL_ARG, *_WITH_ARG])

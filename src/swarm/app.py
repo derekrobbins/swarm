@@ -194,9 +194,15 @@ class Swarm:
     def _set(self, name: str, effect: SetEffect, project: ProjectContext, item: Any, text: str | None, option: int | None) -> None:
         if item["state"] not in effect.states:
             raise SwarmError(f"item {item['id']} is in {item['state']!r}, not waiting for {name!r}")
-        if (option is None) == (text is None or not text.strip()):
+        value: Any
+        if project.config.facts[effect.fact].type == "boolean":
+            word = (text or "").strip().lower()
+            if option is not None or word not in ("yes", "no"):
+                raise SwarmError("answer yes or no")
+            value = word == "yes"
+        elif (option is None) == (text is None or not text.strip()):
             raise SwarmError("give one of an option number or your own text")
-        if option is not None:
+        elif option is not None:
             choices = self.db.facts(item["id"]).get(effect.choices) if effect.choices else None
             if not choices:
                 raise SwarmError(f"item {item['id']} has no options to choose from; give your own text")
@@ -225,6 +231,8 @@ class Swarm:
                 self.db.set_fact(row["id"], fact, value)
             self.db.move(row["id"], row["state"], effect.state, f"{name} by the operator")
             self.db.set_item(row["id"], stalled=0, stalled_reason=None)
+            for waiting in self.db.dependents(row["id"]):  # items waiting on this one look again
+                self.db.set_item(waiting, rest_until=0)
             affected.append(row["id"])
             self.mirror(project, row["id"])
         return affected
@@ -254,9 +262,10 @@ class Swarm:
         out = []
         for p in projects:
             try:
-                commands = load_config(self.paths.config_file, Path(p["folder"])).commands
+                config = load_config(self.paths.config_file, Path(p["folder"]))
+                commands, facts_table = config.commands, config.facts
             except SwarmError:
-                commands = {}
+                commands, facts_table = {}, {}
             waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
             items = []
             for i in self.db.items(p["id"]):
@@ -271,6 +280,7 @@ class Swarm:
                     facts = self.db.facts(i["id"])
                     entry["awaiting"] = {
                         "command": name,
+                        "yes_no": effect.fact in facts_table and facts_table[effect.fact].type == "boolean",
                         "choices": facts.get(effect.choices) if effect.choices else None,
                         "shows": {f: facts[f] for f in effect.shows if f in facts},
                     }

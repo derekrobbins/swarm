@@ -36,6 +36,10 @@ _Avoid_: Breakdown, splitting
 The branch that collects the reviewed, verified changes of a top-level item and all its descendants. Swarm merges into it; only the operator merges it into the main branch.
 _Avoid_: Feature branch, staging branch
 
+**In-flight work**:
+Everything under a top-level item that is not yet finished, including pieces already finished whose changes have not reached the main branch.
+_Avoid_: Open work, pending work, work in progress
+
 **Verification**:
 A project's own mechanical proof that a change works, such as its tests, run by Swarm itself and never taken on a worker's word.
 _Avoid_: CI, checks, validation

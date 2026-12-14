@@ -70,8 +70,9 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     assert classify["inputs"] == "## request\n\nsay hello"
 
 
-@pytest.mark.parametrize("kind", ["feature", "bug", "constraint", "preference", "project"])
-def test_every_kind_follows_the_same_machine_to_the_operators_merge(h, kind):
+@pytest.mark.parametrize("kind", ["feature", "bug", "project"])
+def test_every_kind_of_work_follows_the_same_machine_to_the_operators_merge(h, kind):
+    # Constraints and preferences also check for conflicts first: see test_constraints.py.
     h.new()
     h.script.write({**LEAF, "classify": [{"result": {"kind": kind, "impact": 2, "title": kind}}]})
     item = h.propose(f"a {kind}")

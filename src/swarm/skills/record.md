@@ -15,5 +15,8 @@ steering documents, and draft them.
 - A glossary entry (GLOSSARY.md) is deserved when an answer settles what a domain term
   means. Give the full file with the entry added.
 - Most answers deserve neither. Then return no drafts.
+- For a constraint or preference, always draft the steering-document edit that records
+  it (usually AGENTS.md, or a decision record for a weighty constraint): that edit is how
+  every later worker learns of it.
 
 Give each draft as its full file content. Do not change anything else.

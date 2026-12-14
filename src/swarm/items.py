@@ -3,6 +3,7 @@ worker gets, and routing it to its next state."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 import yaml
@@ -20,6 +21,16 @@ def effective_impact(row: Any) -> int | None:
 def item_label(row: Any, width: int = 80) -> str:
     """The item's title, or the first line of its request when it has none yet."""
     return (row["title"] or row["request"]).splitlines()[0][:width]
+
+
+@dataclass
+class Piece:
+    """One child to create: its title (or none, to use the description), what it must
+    achieve, and the indexes of earlier pieces that block it."""
+
+    title: str | None
+    description: str
+    blockers: list[int] = field(default_factory=list)
 
 
 class ItemContext:
@@ -47,6 +58,38 @@ class ItemContext:
         chain = self.ancestors()
         return chain[0] if chain else self.id
 
+    def tree(self) -> list[int]:
+        """This item and all its descendants."""
+        out, stack = [], [self.id]
+        while stack:
+            item_id = stack.pop()
+            out.append(item_id)
+            stack.extend(c["id"] for c in self.db.children(item_id))
+        return sorted(out)
+
+    def is_finished(self) -> bool:
+        state = self.project.config.states.get(self.row["state"])
+        return state is None or state.is_terminal
+
+    def is_question(self) -> bool:
+        """Created by a fact of type questions: a decision about another item, not work."""
+        via = self.row["via"]
+        fact = self.project.config.facts.get(via) if via else None
+        return fact is not None and fact.type == "questions"
+
+    def in_flight(self) -> list[int]:
+        """The project's in-flight work outside this item's own tree: every item, finished or
+        not, under a top-level item that is not finished, leaving out questions."""
+        own = self.top_id()
+        out: list[int] = []
+        for row in self.db.items(self.project.row["id"]):
+            if row["parent_id"] is not None or row["id"] == own:
+                continue
+            top = self._other(row["id"])
+            if top.is_finished():
+                continue
+            out.extend(i for i in top.tree() if not self._other(i).is_question())
+        return sorted(out)
     def view(self) -> ItemView:
         db, row = self.db, self.row
         return ItemView(
@@ -59,7 +102,7 @@ class ItemContext:
             depth=row["depth"],
             facts=db.facts(self.id),
             children=[Related(c["state"], c["via"]) for c in db.children(self.id)],
-            blockers=[Related(b["state"]) for b in db.blockers(self.id)],
+            blockers=[Related(b["state"], b["blocker_via"]) for b in db.blockers(self.id)],
         )
 
     def route(self, from_state: str, reason: str) -> str | None:
@@ -97,22 +140,26 @@ class ItemContext:
         return "\n\n".join(parts) if parts else "(no inputs)"
 
     def input_value(self, name: str) -> Any:
-        """An item property or fact; `parent.x`, `ancestors.x`, or `<fact>.x` for each child
-        that fact created."""
+        """An item property or fact; `parent.x`; or, for each of several related items,
+        `ancestors.x`, `in_flight.x` (the project's in-flight work) or `<fact>.x` (the
+        children that fact created)."""
         row = self.row
         head, _, rest = name.partition(".")
         if rest and head == "parent":
             return None if row["parent_id"] is None else self._other(row["parent_id"]).input_value(rest)
-        if rest and (head == "ancestors" or head in self.project.config.creating_facts()):
-            related = self.ancestors() if head == "ancestors" else [
-                c["id"] for c in self.db.children(self.id) if c["via"] == head
-            ]
+        if rest and (head in ("ancestors", "in_flight") or head in self.project.config.creating_facts()):
+            if head == "ancestors":
+                related = self.ancestors()
+            elif head == "in_flight":
+                related = self.in_flight()
+            else:
+                related = [c["id"] for c in self.db.children(self.id) if c["via"] == head]
             out = []
             for other_id in related:
                 other = self._other(other_id)
                 value = other.input_value(rest)
                 if value not in (None, "", []):
-                    out.append({"item": other.row["title"] or other.row["request"], rest: value})
+                    out.append({"id": other_id, "item": other.row["title"] or other.row["request"], rest: value})
             return out
         if name == "impact":
             return effective_impact(row)
