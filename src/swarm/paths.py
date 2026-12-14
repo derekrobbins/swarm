@@ -30,6 +30,10 @@ class Paths:
     def runs_dir(self) -> Path:
         return self.data_dir / "runs"
 
+    def run_dir(self, run_id: int) -> Path:
+        """A worker run's scratch directory."""
+        return self.runs_dir / str(run_id)
+
     def ensure(self) -> None:
         for d in (self.config_dir, self.data_dir, self.working_copies_dir, self.runs_dir):
             d.mkdir(parents=True, exist_ok=True)

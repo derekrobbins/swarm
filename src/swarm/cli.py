@@ -28,6 +28,11 @@ def _parser(commands: dict[str, CommandDef]) -> argparse.ArgumentParser:
     s = sub.add_parser("new", help="create and register a project")
     s.add_argument("name")
 
+    s = sub.add_parser("remove", help="unregister a project and delete everything Swarm keeps for it")
+    s.add_argument("name", metavar="project")
+    s.add_argument("--delete-folder", action="store_true", help="also delete the project's folder")
+    s.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+
     for name, c in commands.items():
         s = sub.add_parser(name, help=c.help or None)
         s.set_defaults(configured=True)
@@ -108,6 +113,19 @@ def _print_history(h: dict[str, Any]) -> None:
             print(f"  {e['at']}  {e['type']}: {e['detail']}")
 
 
+def _confirm_remove(swarm: Swarm, name: str, delete_folder: bool) -> bool:
+    """Whether the operator, told what removing the project deletes, types its name."""
+    project = swarm.status(name)[0]
+    fate = "delete" if delete_folder else "keep"
+    print(f"This deletes project {name}, its {len(project['items'])} items and their history,"
+          f" and will {fate} its folder {project['folder']}.")
+    try:
+        return input(f"Type {name} to confirm: ").strip() == name
+    except EOFError:
+        print()
+        return False
+
+
 def _parse_unlisted(argv: list[str]) -> argparse.Namespace:
     """A command the central configuration does not list may still be defined by a project."""
     p = argparse.ArgumentParser(prog=f"swarm {argv[0]}", description="a command a project's configuration defines")
@@ -144,6 +162,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Created project {r['name']} in {r['folder']}")
                 if config_error:
                     print(f"swarm: note: {config_error}", file=sys.stderr)
+            case "remove":
+                if not args.yes and not _confirm_remove(swarm, args.name, args.delete_folder):
+                    print("swarm: nothing removed", file=sys.stderr)
+                    return 1
+                r = swarm.remove_project(args.name, delete_folder=args.delete_folder)
+                print(f"Removed project {r['name']}; {'deleted' if r['folder_deleted'] else 'kept'} {r['folder']}.")
             case "run":
                 swarm.run(until_idle=args.until_idle)
             case "status":

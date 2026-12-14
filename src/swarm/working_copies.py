@@ -9,6 +9,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from swarm.environment import worker_environment
 from swarm.errors import Stall
 from swarm.facts import write_files
 from swarm.items import ItemContext, item_label
+from swarm.modules.contracts import VersionControl
 from swarm.project import PROTECTED_DIR
 from swarm.skills import WorkingCopyKind
 
@@ -39,13 +41,34 @@ def _protected(paths: list[str]) -> list[str]:
     return [p for p in paths if p == PROTECTED_DIR or p.startswith(PROTECTED_DIR + "/")]
 
 
+def repository_working_copies(root: Path, repository_id: int) -> Path:
+    """Where Swarm makes a repository's working copies."""
+    return root / str(repository_id)
+
+
+def remove_working_copies_under(vc: VersionControl, repository: str, root: Path, keep: Iterable[str] = ()) -> list[str]:
+    """Remove the repository's working copies under root, except those in keep, through Version
+    Control, so the repository keeps no record of them. Returns those it could not remove."""
+    kept = {Path(k).resolve() for k in keep}
+    failed = []
+    for path in vc.list_working_copies(repository):
+        resolved = Path(path).resolve()
+        if root.resolve() not in resolved.parents or resolved in kept:
+            continue
+        try:
+            vc.remove_working_copy(repository, path)
+        except Exception:
+            failed.append(path)
+    return failed
+
+
 class WorkingCopies:
     def __init__(self, item: ItemContext, root: Path):
         self.item = item
         self.project = item.project
         self.db = item.db
         self.vc = item.project.vc
-        self.root = root / str(self.project.repository["id"])
+        self.root = repository_working_copies(root, self.project.repository["id"])
 
     @property
     def integration(self) -> str:

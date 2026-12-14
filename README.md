@@ -96,7 +96,13 @@ swarm status                           # items, claims, stalls and what waits fo
 swarm answer 12 --option 2             # answer question item 12, or: --text "my own answer"
 swarm history 7                        # why an item went where it did
 swarm retry 7 | swarm reject 7 | swarm impact 7 5
+swarm remove myapp                     # unregister a project; add --delete-folder to delete its folder too
 ```
+
+`swarm remove` deletes the project's items, their history, working copies and worker run
+files, after you type the project's name (or pass `--yes`). It keeps the project's folder
+unless you pass `--delete-folder`, and it leaves a repository published to code hosting and
+any mirrored issues as they are. It refuses while a worker is on one of the project's items.
 
 `swarm run` prints what Swarm does as it happens: each worker run starting and ending, each
 move of an item from one state to another, each stall with its reason, and what you do from
