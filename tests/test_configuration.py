@@ -111,6 +111,34 @@ def test_version_control_is_required_by_every_machine(h):
     assert "module type version_control is required" in out
 
 
+def test_without_a_default_model_a_skill_runs_on_a_declared_model(h):
+    # Servers and models declared, but default_model left as swarm init copied it.
+    h.write_central(default_model=None)
+    h.script.write(LEAF)
+    item = h.propose("say hello")
+    h.run()
+    assert h.item(item)["state"] == "merge"
+    assert [r["model"] for r in h.runs(item, "classify")] == ["m"]
+
+
+def test_swarm_refuses_to_start_when_no_model_is_declared(h):
+    h.central["models"], h.central["default_model"] = {}, None
+    h.write_central()
+    item = h.propose("say hello")
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "project 'app': state 'classify' runs skill 'classify', but no model is declared: add one under models:" in out
+    assert h.item(item)["stalled"] is False
+
+
+def test_a_skill_setting_alone_gives_its_step_a_model(h):
+    _one_skill_machine(h, CUSTOM_TRIAGE)
+    h.write_central(default_model=None, skills={"triage": {"model": "m"}})
+    h.script.write({"triage": [{"result": {"reply": "T"}}]})
+    q = int(h.cli("ask", "app", "hello").split("#")[1])
+    h.run()
+    assert h.path(q) == ["inbox", "done"]
+
+
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
     strict = (INCLUDED.config / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
@@ -389,6 +417,29 @@ def test_a_module_secret_must_name_its_source(h, tmp_path):
                     modules={"web_search": {"module": "keyed-search"}},
                     profiles={"keyed-search": {"default": {"token": "plain-text"}}})
     assert "never the value itself" in h.cli("run", "--until-idle", expect=1)
+
+
+def test_a_key_written_twice_in_a_configuration_file_is_refused(h):
+    # As when the commented example is uncommented above the lines swarm init copied.
+    path = h.home / "config" / "config.yaml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + "\nmodels: {}\ndefault_model: null\n", encoding="utf-8")
+    out = h.cli("status", expect=1)
+    assert f"{path}: models is written twice (lines " in out
+
+
+def test_a_key_written_twice_in_a_nested_mapping_is_refused(h):
+    path = h.project_folder() / ".swarm" / "machine.yaml"
+    path.write_text("states:\n  expand:\n    requires: [no_kind]\n  expand:\n    requires: [has_kind]\n", encoding="utf-8")
+    out = h.cli("run", "--until-idle", expect=1)
+    assert f"{path}: expand is written twice (lines 2 and 4)" in out
+
+
+def test_a_merge_key_may_be_overridden_in_a_configuration_file(h):
+    path = h.project_folder() / ".swarm" / "config.yaml"
+    path.write_text("x-limits: &base {poll_interval: 0, depth_limit: 3}\n"
+                    "limits:\n  <<: *base\n  depth_limit: 4\n", encoding="utf-8")
+    h.cli("status")
 
 
 def test_an_invalid_requirement_is_refused_before_anything_runs(h):

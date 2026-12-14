@@ -16,7 +16,7 @@ from swarm.facts import Recording
 from swarm.items import ItemContext, Lifecycle
 from swarm.machine import passes
 from swarm.project import ProjectContext
-from swarm.workers import Workers
+from swarm.workers import Workers, choose_models
 from swarm.working_copies import WorkingCopies
 
 if TYPE_CHECKING:
@@ -103,6 +103,9 @@ def validate_project(project: ProjectContext) -> None:
             if step.skill and step.skill not in project.skills:
                 raise ConfigError(f"state {name!r} uses skill {step.skill!r}, which does not exist")
             if step.skill:
+                if not choose_models(project.config, step, project.skills[step.skill]):
+                    raise ConfigError(
+                        f"state {name!r} runs skill {step.skill!r}, but no model is declared: add one under models:")
                 _check_options(project, name, step.options)
 
 

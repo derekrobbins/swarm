@@ -28,7 +28,9 @@ projects_dir: ~/projects
 # so another server or slot is more capacity. A key is named by the environment variable it
 # comes from, never written here. Each model names the servers that serve it and the size of
 # its context window, and may give the `thinking` level it runs with unless a step says
-# otherwise. `default_model` runs every worker whose step and skill choose none. For example:
+# otherwise. `default_model` runs every worker whose step and skill choose none; left null,
+# such a worker runs on whichever declared model has a free server, first declared first.
+# Swarm refuses to start while no model is declared. For example:
 #
 #   model_servers:
 #     desk:   {url: http://desk.local:8080/v1, slots: 2}

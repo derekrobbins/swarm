@@ -145,7 +145,8 @@ commands:
 #   models    the models it may run on, in order of preference: `models: [large, small]`
 #             starts the worker on the first whose servers have a free slot. One name may
 #             be written alone. Without it, the skill's `skills:` setting, then
-#             default_model, choose (both in config.yaml).
+#             default_model, choose (both in config.yaml), and without those any
+#             declared model.
 #   thinking  the thinking level its model runs with, over the model's own.
 #   options   what the harness lets a step choose for its worker's run, as the harness's
 #             manifest declares. Pi's is `agent`, the persona the worker runs as (see

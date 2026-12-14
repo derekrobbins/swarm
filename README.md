@@ -248,7 +248,9 @@ code:
 `models` names configured models in order of preference, and the worker starts on the
 first whose model servers have a free slot; when all are busy it waits for the first slot
 freed on any of them. Without `models`, the skill's entry under `skills:` chooses, then
-`default_model`. `thinking` sets the model's thinking level over its own. `options` are
+`default_model`, and without those the worker runs on any declared model, in the order the
+models are declared. Swarm refuses to start while a state runs a skill and no model is
+declared. `thinking` sets the model's thinking level over its own. `options` are
 what the configured harness's manifest declares a step may choose: Pi's is `agent`, and
 without one the worker has only the skill's instructions. Swarm checks the options against
 the manifest, and the harness checks them (Pi: that each named agent and its subagents
@@ -262,7 +264,8 @@ with `options: null`.
 The central configuration is the whole configuration: nothing lies under it, and a setting
 it leaves out is an error (ADR 0012). It is two files: `config.yaml`, and the state machine
 it names with `state_machine` (ADR 0015). Each key belongs to exactly one of them, and one
-that is in the wrong file is refused. Until it exists, every command except `swarm init`
+that is in the wrong file is refused, as is a key written twice in one mapping of any
+configuration file, which YAML would otherwise settle by keeping the last. Until it exists, every command except `swarm init`
 and `swarm module-test` refuses to run. A configuration file may also say what differs on
 one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
 over the same file's top-level settings, so change a setting it sets there. A project's
@@ -392,7 +395,7 @@ tables against what Swarm accepts.
 | `projects_dir` | Where `swarm new` makes project folders. Central only. |
 | `model_servers` | Each model server by name: `url`, `slots` (workers it runs at once) and an optional `api_key: {env: NAME}`. Central only. |
 | `models` | Each model by name: its `id` on the server, the `servers` that serve it, its `context_window` and an optional default `thinking`. Central only. |
-| `default_model` | The model a worker runs on when neither its step nor its skill's settings choose one, or null. |
+| `default_model` | The model a worker runs on when neither its step nor its skill's settings choose one, or null to let such a worker run on any declared model. |
 | `skill_sources` | The directories skills are found in, in order; a later file replaces an earlier one of the same name. |
 | `module_sources` | The directories modules are found in. Central only. |
 | `profiles` | Each module's named profiles of settings: `{module: {profile: {setting: value}}}`. Central only. |
