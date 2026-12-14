@@ -300,6 +300,15 @@ def test_a_central_configuration_holding_the_state_machine_says_how_to_move_it(h
         "included configuration and state machine, keeping your files as .bak")
 
 
+def test_a_central_configuration_lacking_only_state_machine_says_to_name_it(h):
+    central = h.home / "config" / "config.yaml"
+    del h.central["state_machine"]
+    h.write_central()
+    assert h.cli("status", expect=1).strip() == (
+        f"swarm: {central} lacks state_machine: name the file holding the state machine, such as "
+        'state_machine: "{config_dir}/machine.yaml"')
+
+
 def test_the_state_machine_must_name_a_file_not_a_package(h):
     h.write_central(state_machine="package:swarm_defaults/config/machine.yaml")
     assert h.cli("status", expect=1).strip() == (

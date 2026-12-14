@@ -145,6 +145,12 @@ def test_a_state_machine_can_say_what_differs_on_one_platform(tmp_path, monkeypa
     assert load_config(central).states["classify"].visit_limit is None
 
 
+def test_a_relative_central_path_finds_the_state_machine_beside_it(tmp_path, monkeypatch):
+    central = _central(tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
+    assert load_config(Path(tmp_path.name) / central.name).states
+
+
 def test_what_a_project_says_outranks_the_central_configurations_platform_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     central = _central(tmp_path)

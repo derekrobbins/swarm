@@ -361,7 +361,7 @@ def machine_file(value: Any, central_file: Path) -> Path:
     if value.startswith(PACKAGE_PREFIX):
         raise ConfigError("state_machine names a file, not an installed package's: copy the state machine into "
                           "your configuration directory and name it there (ADR 0015)")
-    config_dir = central_file.parent
+    config_dir = central_file.parent.absolute()
     try:
         path = Path(value.format_map({"config_dir": str(config_dir)})).expanduser()
     except (KeyError, IndexError, ValueError) as e:
@@ -453,6 +453,9 @@ def _check_whole(central_file: Path, raw: dict[str, Any]) -> None:
     that still had settings of its own under it, with the way to a whole one."""
     missing = sorted(name for name, field in Config.model_fields.items()
                      if field.is_required() and name not in raw and name not in MACHINE_KEYS)
+    if missing == ["state_machine"]:
+        raise ConfigError(f"{central_file} lacks state_machine: name the file holding the state machine, such as "
+                          'state_machine: "{config_dir}/machine.yaml"')
     if missing:
         raise ConfigError(
             f"{central_file} lacks {', '.join(missing)}: the central configuration is now the whole configuration. "
