@@ -1,6 +1,6 @@
 ---
 description: Turn a terse request into a full description of the intended behaviour.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base

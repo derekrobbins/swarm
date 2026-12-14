@@ -1,6 +1,6 @@
 ---
 description: Raise questions about structure, scope, scale, infrastructure and tech stack.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base

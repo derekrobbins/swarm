@@ -30,7 +30,7 @@ def _judged(h: Harness, consequential: bool) -> None:
 def test_an_inconsequential_question_settles_when_the_blind_answer_matches_the_recommendation(h):
     _grill_arch_asks(h, question("Which file format?", ["plain text", "json"], recommended=0))
     _judged(h, False)
-    h.script.add("blind-answer", {"result": {"blind_answer": "Plain text fits the repo."}})
+    h.script.add("blind-answer", {"result": {"blind_answer": "Plain text fits the repository."}})
     h.script.add("match-answer", {"result": {"matched": 0}})
     item = h.propose()
     h.run()

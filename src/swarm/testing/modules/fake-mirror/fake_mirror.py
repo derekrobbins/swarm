@@ -23,10 +23,10 @@ class FakeMirror:
         self.path.write_text(json.dumps(state, indent=1), encoding="utf-8")
         return {"external_id": ext}
 
-    def mirror_issue(self, repo: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
+    def mirror_issue(self, repository: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
         return self._update("issues", item, external_id, {})
 
-    def mirror_card(self, repo: str, item: dict[str, Any], columns: list[str], external_id: str | None) -> dict[str, Any]:
+    def mirror_card(self, repository: str, item: dict[str, Any], columns: list[str], external_id: str | None) -> dict[str, Any]:
         return self._update("board", item, external_id, {"column": item["state"], "columns": columns})
 
 

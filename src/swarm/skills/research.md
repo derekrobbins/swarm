@@ -1,6 +1,6 @@
 ---
 description: Establish the facts an item depends on, from the codebase and the web.
-runner: agent
+runs_on: agent
 tools: [read_files, search_web]
 time_limit: 1200
 working_copy: base

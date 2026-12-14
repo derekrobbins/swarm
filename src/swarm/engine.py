@@ -69,7 +69,7 @@ class Transition:
 
     def _run(self) -> None:
         for step in self.project.state(self.state).work():
-            if step.when and not passes(step.when, self.item.view(), self.project.checks):
+            if step.requires and not passes(step.requires, self.item.view(), self.project.checks):
                 continue
             if step.skill:
                 self.run_skill_step(step)
@@ -119,7 +119,7 @@ class Transition:
                 feedback: str | None = None
                 for _ in range(limits.validation_retries + 1):
                     server = self.acquire_server(model.model.servers)
-                    run_id = self.db.start_run(self.item.id, self.state, skill.name, skill.runner, attempt, job.inputs, model.name, server)
+                    run_id = self.db.start_run(self.item.id, self.state, skill.name, skill.runs_on, attempt, job.inputs, model.name, server)
                     try:
                         outcome = self.call(job, run_id, server, feedback, wc)
                     finally:
@@ -178,7 +178,7 @@ class Transition:
             "model": {"id": job.model.model.id, "context_window": job.model.model.context_window, "thinking": job.model.thinking},
         }
         grace = config.limits.time_limit_grace
-        if skill.runner == "model":
+        if skill.runs_on == "model":
             return call_with_time_limit(self.project.modules.get(MODEL).call, request, job.model.time_limit, grace, None)
         assert wc is not None
         agent = self.project.modules.get(AGENT)
@@ -271,7 +271,7 @@ class Transition:
         created: list[int] = []
         for child in children:
             child_id = self._add_child(via, child.description, child.title, creates.state, creates.kind)
-            for b in child.blocked_by:
+            for b in child.blockers:
                 db.add_blocker(child_id, created[b])
             if first is not None:
                 db.add_blocker(child_id, first)
@@ -289,6 +289,6 @@ def validate_project(project: ProjectContext) -> None:
     for name, s in project.config.states.items():
         validate_requirements(s.requires, where=f"state {name!r}", module_checks=project.checks)
         for step in s.work():
-            validate_requirements(step.when, where=f"state {name!r}", module_checks=project.checks)
+            validate_requirements(step.requires, where=f"state {name!r}", module_checks=project.checks)
             if step.skill and step.skill not in project.skills:
                 raise ConfigError(f"state {name!r} uses skill {step.skill!r}, which does not exist")

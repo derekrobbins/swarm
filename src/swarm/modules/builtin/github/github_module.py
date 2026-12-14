@@ -64,48 +64,48 @@ class GitHub:
         return data["data"]
 
     @staticmethod
-    def _name(repo: str) -> str:
+    def _name(repository: str) -> str:
         """The GitHub repository name: as published, else the folder's name."""
-        out = subprocess.run(["git", "config", "--get", "swarm.githubName"], cwd=repo, capture_output=True, text=True)
-        return out.stdout.strip() or Path(repo).name
+        out = subprocess.run(["git", "config", "--get", "swarm.githubName"], cwd=repository, capture_output=True, text=True)
+        return out.stdout.strip() or Path(repository).name
 
-    def _repo_path(self, repo: str) -> str:
-        return f"/repos/{self.owner}/{self._name(repo)}"
+    def _api_path(self, repository: str) -> str:
+        return f"/repos/{self.owner}/{self._name(repository)}"
 
     # Code Hosting
 
-    def publish(self, repo: str, name: str) -> dict[str, Any]:
+    def publish(self, repository: str, name: str) -> dict[str, Any]:
         path = "/user/repos" if self.owner_type == "user" else f"/orgs/{self.owner}/repos"
         resp = self._api("POST", path, {"name": name, "private": bool(self.private)}, ok=(201, 422))
         url = resp.json().get("html_url") if resp.status_code == 201 else None
-        subprocess.run(["git", "config", "swarm.githubName", name], cwd=repo, check=True, capture_output=True)
-        self.push(repo, self._default_branch(repo))
+        subprocess.run(["git", "config", "swarm.githubName", name], cwd=repository, check=True, capture_output=True)
+        self.push(repository, self._default_branch(repository))
         return {"url": url or f"https://github.com/{self.owner}/{name}"}
 
     @staticmethod
-    def _default_branch(repo: str) -> str:
-        out = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=repo, capture_output=True, text=True)
+    def _default_branch(repository: str) -> str:
+        out = subprocess.run(["git", "symbolic-ref", "--short", "HEAD"], cwd=repository, capture_output=True, text=True)
         return out.stdout.strip() or "main"
 
-    def push(self, repo: str, branch: str) -> None:
-        url = self.remote_url.format(owner=self.owner, name=self._name(repo))
+    def push(self, repository: str, branch: str) -> None:
+        url = self.remote_url.format(owner=self.owner, name=self._name(repository))
         basic = base64.b64encode(f"x-access-token:{self.token()}".encode()).decode()
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1",
                "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}"}
         proc = subprocess.run(["git", "push", "--quiet", url, f"refs/heads/{branch}:refs/heads/{branch}"],
-                              cwd=repo, env=env, capture_output=True, text=True)
+                              cwd=repository, env=env, capture_output=True, text=True)
         if proc.returncode != 0:
             raise GitHubError(f"push of {branch} failed: {proc.stderr.strip()[:300]}")
 
-    def open_pull_request(self, repo: str, branch: str, base: str, title: str, body: str) -> dict[str, Any]:
-        pr = self._api("POST", f"{self._repo_path(repo)}/pulls", {"title": title, "head": branch, "base": base, "body": body}).json()
+    def open_pull_request(self, repository: str, branch: str, base: str, title: str, body: str) -> dict[str, Any]:
+        pr = self._api("POST", f"{self._api_path(repository)}/pulls", {"title": title, "head": branch, "base": base, "body": body}).json()
         return {"id": str(pr["number"]), "url": pr["html_url"]}
 
-    def update_pull_request(self, repo: str, pr_id: str, title: str, body: str) -> None:
-        self._api("PATCH", f"{self._repo_path(repo)}/pulls/{pr_id}", {"title": title, "body": body})
+    def update_pull_request(self, repository: str, pr_id: str, title: str, body: str) -> None:
+        self._api("PATCH", f"{self._api_path(repository)}/pulls/{pr_id}", {"title": title, "body": body})
 
-    def is_merged(self, repo: str, pr_id: str) -> bool:
-        return bool(self._api("GET", f"{self._repo_path(repo)}/pulls/{pr_id}").json().get("merged"))
+    def is_merged(self, repository: str, pr_id: str) -> bool:
+        return bool(self._api("GET", f"{self._api_path(repository)}/pulls/{pr_id}").json().get("merged"))
 
     # Issue Tracking
 
@@ -117,13 +117,13 @@ class GitHub:
         lines += ["", f"Mirrored from Swarm item #{item['id']}. Changes made here do not change the item."]
         return "\n".join(lines)
 
-    def mirror_issue(self, repo: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
+    def mirror_issue(self, repository: str, item: dict[str, Any], external_id: str | None) -> dict[str, Any]:
         body = {"title": item["title"], "body": self._issue_body(item)}
         if external_id is None:
-            issue = self._api("POST", f"{self._repo_path(repo)}/issues", body).json()
+            issue = self._api("POST", f"{self._api_path(repository)}/issues", body).json()
             external_id = str(issue["number"])
         body["state"] = "closed" if item.get("finished") else "open"
-        self._api("PATCH", f"{self._repo_path(repo)}/issues/{external_id}", body)
+        self._api("PATCH", f"{self._api_path(repository)}/issues/{external_id}", body)
         return {"external_id": external_id}
 
     # Project Management
@@ -142,7 +142,7 @@ class GitHub:
                              "options": {o["name"].lower(): o["id"] for o in field.get("options") or []}}
         return self._project
 
-    def mirror_card(self, repo: str, item: dict[str, Any], columns: list[str], external_id: str | None) -> dict[str, Any]:
+    def mirror_card(self, repository: str, item: dict[str, Any], columns: list[str], external_id: str | None) -> dict[str, Any]:
         board = self._board()
         if external_id is None:
             data = self._graphql(

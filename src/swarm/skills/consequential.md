@@ -1,6 +1,6 @@
 ---
 description: Judge whether a question must go to the operator.
-runner: model
+runs_on: model
 time_limit: 120
 ---
 You judge one question raised about an item of software work: must the operator settle

@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS runs (
     item_id INTEGER NOT NULL REFERENCES items(id),
     state TEXT NOT NULL,
     skill TEXT NOT NULL,
-    runner TEXT NOT NULL,
+    runs_on TEXT NOT NULL,
     model TEXT,
     server TEXT,
     attempt INTEGER NOT NULL,
@@ -355,11 +355,11 @@ class Db:
 
     # Runs, events and history
 
-    def start_run(self, item_id: int, state: str, skill: str, runner: str, attempt: int, inputs: str, model: str | None, server: str | None) -> int:
+    def start_run(self, item_id: int, state: str, skill: str, runs_on: str, attempt: int, inputs: str, model: str | None, server: str | None) -> int:
         return self.x(
-            "INSERT INTO runs(item_id, state, skill, runner, model, server, attempt, inputs, started_at)"
+            "INSERT INTO runs(item_id, state, skill, runs_on, model, server, attempt, inputs, started_at)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
-            (item_id, state, skill, runner, model, server, attempt, inputs, now()),
+            (item_id, state, skill, runs_on, model, server, attempt, inputs, now()),
         )
 
     def end_run(self, run_id: int, outcome: str, result: Any = None, error: str | None = None,
@@ -378,7 +378,7 @@ class Db:
             out.append({"at": r["created_at"], "type": "transition", "from": r["from_state"], "to": r["to_state"], "detail": r["reason"]})
         for r in self.q("SELECT * FROM runs WHERE item_id=?", (item_id,)):
             out.append({
-                "at": r["started_at"], "type": "run", "state": r["state"], "skill": r["skill"], "runner": r["runner"],
+                "at": r["started_at"], "type": "run", "state": r["state"], "skill": r["skill"], "runs_on": r["runs_on"],
                 "model": r["model"], "server": r["server"], "attempt": r["attempt"], "outcome": r["outcome"],
                 "inputs": r["inputs"], "result": _load(r["result"]), "error": r["error"], "log": r["log"],
                 "ended_at": r["ended_at"], "detail": f"{r['skill']}: {r['outcome']}" + (f" ({r['error']})" if r["error"] else ""),

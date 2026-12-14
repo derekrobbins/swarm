@@ -1,6 +1,6 @@
 ---
 description: Decide what an item is and how much it matters.
-runner: model
+runs_on: model
 time_limit: 120
 ---
 You classify one item of software work that an operator proposed in plain language.

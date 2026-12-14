@@ -89,7 +89,7 @@ class Swarm:
         modules = ProjectModules(self.library, config)
         skills = load_skills([builtin_skills_dir(), self.paths.skills_dir, project_config_dir(folder) / "skills"])
         return ProjectContext(
-            row=row, repo=self.db.repository(project_id), folder=folder, config=config,
+            row=row, repository=self.db.repository(project_id), folder=folder, config=config,
             modules=modules, skills=skills, checks=modules.checks(),
         )
 
@@ -124,9 +124,9 @@ class Swarm:
                 module = project.modules.get(module_type)
                 ext = self.db.mirror_id(item_id, module_type)
                 if module_type == ISSUE_TRACKING:
-                    out = module.mirror_issue(project.repo_path, data, ext)
+                    out = module.mirror_issue(project.repository_path, data, ext)
                 else:
-                    out = module.mirror_card(project.repo_path, data, list(project.config.states), ext)
+                    out = module.mirror_card(project.repository_path, data, list(project.config.states), ext)
                 self.db.set_mirror_id(item_id, module_type, str(out["external_id"]))
             except Exception as e:
                 self.db.add_event(item_id, "mirror_failed", f"{module_type}: {type(e).__name__}: {e}")

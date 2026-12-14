@@ -44,7 +44,7 @@ class WorkingCopies:
         self.project = item.project
         self.db = item.db
         self.vc = item.project.vc
-        self.root = root / str(self.project.repo["id"])
+        self.root = root / str(self.project.repository["id"])
 
     @property
     def integration(self) -> str:
@@ -60,12 +60,12 @@ class WorkingCopies:
     def base_ref(self) -> str:
         """Read-only work sees the item's integration branch once it exists, else main."""
         integ = self.integration
-        return integ if self.vc.branch_exists(self.project.repo_path, integ) else self.project.main_branch
+        return integ if self.vc.branch_exists(self.project.repository_path, integ) else self.project.main_branch
 
     def ensure_integration_branch(self) -> str:
         integ = self.integration
-        if not self.vc.branch_exists(self.project.repo_path, integ):
-            self.vc.create_branch(self.project.repo_path, integ, self.project.main_branch)
+        if not self.vc.branch_exists(self.project.repository_path, integ):
+            self.vc.create_branch(self.project.repository_path, integ, self.project.main_branch)
         return integ
 
     def prepare(self, kind: WorkingCopyKind, write_facts: list[str]) -> Path | None:
@@ -73,58 +73,58 @@ class WorkingCopies:
         files to write into a branch working copy before the worker starts."""
         if kind == "none":
             return None
-        vc, repo, leaf = self.vc, self.project.repo_path, self.leaf
+        vc, repository, leaf = self.vc, self.project.repository_path, self.leaf
         path = self.scratch_path("item")
-        self.db.add_working_copy(self.project.repo["id"], self.item.id, str(path))
+        self.db.add_working_copy(self.project.repository["id"], self.item.id, str(path))
         if kind == "branch":
             integ = self.ensure_integration_branch()
-            if not vc.branch_exists(repo, leaf):
-                vc.create_branch(repo, leaf, integ)
-            vc.create_working_copy(repo, str(path), leaf, True)
+            if not vc.branch_exists(repository, leaf):
+                vc.create_branch(repository, leaf, integ)
+            vc.create_working_copy(repository, str(path), leaf, True)
             facts = self.db.facts(self.item.id)
             for fact in write_facts:
                 for f in facts.get(fact) or []:
                     target = path / f["path"]
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(f["content"], encoding="utf-8")
-        elif kind == "item" and vc.branch_exists(repo, leaf):
-            vc.create_working_copy(repo, str(path), leaf, False)
+        elif kind == "item" and vc.branch_exists(repository, leaf):
+            vc.create_working_copy(repository, str(path), leaf, False)
         else:
-            vc.create_working_copy(repo, str(path), self.base_ref(), False)
+            vc.create_working_copy(repository, str(path), self.base_ref(), False)
         return path
 
     def discard(self, kind: WorkingCopyKind, path: Path | None, failed: bool) -> None:
         if path is None:
             return
-        self.vc.remove_working_copy(self.project.repo_path, str(path))
+        self.vc.remove_working_copy(self.project.repository_path, str(path))
         self.db.remove_working_copy(str(path))
         if failed and kind == "branch":
             # A dead implementation worker's half-finished edits are never built on.
-            self.vc.delete_branch(self.project.repo_path, self.leaf)
+            self.vc.delete_branch(self.project.repository_path, self.leaf)
 
     def commit(self, path: Path, skill_name: str) -> None:
         """Swarm, not the worker, commits a branch working copy; a change to the project's
         configuration is refused as the worker's failure."""
-        vc, repo = self.vc, self.project.repo_path
+        vc, repository = self.vc, self.project.repository_path
         touched = _protected(vc.uncommitted_paths(str(path)))
         if touched:
             raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
         vc.commit(str(path), f"{item_label(self.item.row, 72)}\n\nSwarm item {self.item.id}, {skill_name}")
-        touched = _protected(vc.changed_paths(repo, self.integration, self.leaf))
+        touched = _protected(vc.changed_paths(repository, self.integration, self.leaf))
         if touched:
             raise WorkerFailure(f"the change touches {', '.join(touched)}; workers may not change {PROTECTED_DIR}/")
 
     def change(self) -> dict[str, Any]:
         """The paths and diff of the item's branch against its integration branch."""
-        vc, repo = self.vc, self.project.repo_path
-        if not vc.branch_exists(repo, self.leaf):
+        vc, repository = self.vc, self.project.repository_path
+        if not vc.branch_exists(repository, self.leaf):
             raise Stall(f"there is no branch {self.leaf} with a change")
-        paths = vc.changed_paths(repo, self.integration, self.leaf)
-        return {"paths": paths, "diff": vc.diff(repo, self.integration, self.leaf)[:MAX_DIFF]}
+        paths = vc.changed_paths(repository, self.integration, self.leaf)
+        return {"paths": paths, "diff": vc.diff(repository, self.integration, self.leaf)[:MAX_DIFF]}
 
     def verify_branch(self) -> dict[str, Any]:
         """Run the verification command in a fresh copy of the item's branch."""
-        if not self.vc.branch_exists(self.project.repo_path, self.leaf):
+        if not self.vc.branch_exists(self.project.repository_path, self.leaf):
             raise Stall(f"there is no branch {self.leaf} to verify")
         path = self.prepare("item", [])
         assert path is not None

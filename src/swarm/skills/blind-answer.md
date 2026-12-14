@@ -1,6 +1,6 @@
 ---
 description: Answer a question independently, without seeing any proposed answers.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 600
 working_copy: base

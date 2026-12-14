@@ -21,7 +21,7 @@ class ProjectContext:
     """Read fresh for each piece of work, so configuration changes apply at once."""
 
     row: Any  # the project's row in the db
-    repo: Any
+    repository: Any
     folder: Path
     config: Config
     modules: ProjectModules
@@ -29,12 +29,12 @@ class ProjectContext:
     checks: dict[str, ModuleCheck]
 
     @property
-    def repo_path(self) -> str:
-        return self.repo["location"]
+    def repository_path(self) -> str:
+        return self.repository["location"]
 
     @property
     def main_branch(self) -> str:
-        return self.repo["main_branch"]
+        return self.repository["main_branch"]
 
     @property
     def vc(self) -> Any:
@@ -70,5 +70,5 @@ class ProjectContext:
             return []
         # The project's own repository is read-only: a worker that could write its hooks or
         # refs would act through Swarm's own git commands.
-        read_only = list(dict.fromkeys([str(working_copy / PROTECTED_DIR), self.repo_path, str(self.folder / PROTECTED_DIR)]))
+        read_only = list(dict.fromkeys([str(working_copy / PROTECTED_DIR), self.repository_path, str(self.folder / PROTECTED_DIR)]))
         return list(sandbox.command_prefix(str(working_copy), writable, read_only))

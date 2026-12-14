@@ -123,7 +123,7 @@ commands:
 #   steps     the work, run in order when the item is picked up. A step runs a skill
 #             (`skill: name`, with the facts it `reads` and `writes`) or one of Swarm's
 #             own actions (`action: name`, configured with `with:`), and may have
-#             `when:` requirements checked just before it. A state's `skill:` or
+#             `requires:` checked just before it (skipped if they fail). A state's `skill:` or
 #             `action:` is shorthand for one step.
 #   next      the states the item may go to afterwards, in order; it moves to the first
 #             whose requirements pass. `origin` means the state it came from into a
@@ -190,7 +190,7 @@ states:
       - skill: decompose
         reads: [request, description, spec, size_reason, questions.answer]
         writes: [children]
-        when: [{fact_false: small_enough}]
+        requires: [{fact_false: small_enough}]
     next: [code, children]
     requires: [{completed: record}, *answered]
 
@@ -229,18 +229,18 @@ states:
     steps:
       - action: merge_branch
         with: {merged: merged, conflicts: merge_conflict}
-        when: [{no_children: children}, {not: {fact_true: merged}}]
+        requires: [{no_children: children}, {not: {fact_true: merged}}]
       # After a conflict, implementation starts again from a fresh branch.
       - action: set_facts
         with: {verification: null}
-        when: [{fact_not_empty: merge_conflict}]
+        requires: [{fact_not_empty: merge_conflict}]
       # A top-level item waits here for the operator to merge it into main.
       - action: publish
         with: {pull_request: pull_request}
-        when: [top_level, {fact_empty: merge_conflict}]
+        requires: [top_level, {fact_empty: merge_conflict}]
       - action: await_merge
         with: {pull_request: pull_request, merged: merged_to_main}
-        when: [top_level, {fact_empty: merge_conflict}]
+        requires: [top_level, {fact_empty: merge_conflict}]
     next: [done, code]
     requires:
       - any:

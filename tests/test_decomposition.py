@@ -20,10 +20,10 @@ def h(tmp_path, monkeypatch) -> Harness:
     return h
 
 
-def _two_children(blocked: bool = True) -> dict:
+def _two_children(with_blocker: bool = True) -> dict:
     return {"result": {"children": [
-        {"title": "Write a", "description": "Create a.txt", "blocked_by": []},
-        {"title": "Write b", "description": "Create b.txt", "blocked_by": [0] if blocked else []},
+        {"title": "Write a", "description": "Create a.txt", "blockers": []},
+        {"title": "Write b", "description": "Create b.txt", "blockers": [0] if with_blocker else []},
     ]}}
 
 
@@ -54,19 +54,19 @@ def test_a_large_item_becomes_children_that_finish_it_once_the_operator_merges(h
     assert h.item(1)["state"] == "done"
 
 
-def test_a_blocked_child_is_not_picked_up_until_its_blocker_is_done(h):
+def test_a_child_is_not_picked_up_until_its_blockers_are_done(h):
     h.script.write({**LEAF, "spec": [SMALL], "decompose": [_two_children()]})
     h.script.add("spec#1", TOO_LARGE)
     h.propose()
     h.run()
     blocker_done_at = next(e["at"] for e in h.history(2)["events"] if e["type"] == "transition" and e["to"] == "done")
-    first_run_of_blocked = h.runs(3)[0]["at"]
-    assert first_run_of_blocked > blocker_done_at
+    first_run_of_dependent = h.runs(3)[0]["at"]
+    assert first_run_of_dependent > blocker_done_at
 
 
 def test_drafted_steering_documents_reach_the_repository_as_a_first_child_that_blocks_the_rest(h):
     draft = {"path": "docs/adr/0001-use-text.md", "content": "# Use text\n"}
-    h.script.write({**LEAF, "spec": [SMALL], "decompose": [_two_children(blocked=False)]})
+    h.script.write({**LEAF, "spec": [SMALL], "decompose": [_two_children(with_blocker=False)]})
     h.script.add("record#1", {"result": {"drafts": [draft]}})
     h.script.add("spec#1", TOO_LARGE)
     h.script.add("code#2", {"result": {"summary": "the drafts were already written"}})
@@ -93,7 +93,7 @@ def test_a_small_item_carries_its_drafted_documents_in_its_own_change(h):
 
 def test_decomposition_beyond_the_depth_limit_stalls(h):
     h.write_central(limits={"depth_limit": 1})
-    h.script.write({**LEAF, "spec": [TOO_LARGE], "decompose": [_two_children(blocked=False)]})
+    h.script.write({**LEAF, "spec": [TOO_LARGE], "decompose": [_two_children(with_blocker=False)]})
     h.propose()
     h.run()
     child = h.item(2)
@@ -102,8 +102,8 @@ def test_decomposition_beyond_the_depth_limit_stalls(h):
 
 
 def test_blockers_may_only_point_at_earlier_children(h):
-    bad = {"result": {"children": [{"title": "a", "description": "a", "blocked_by": [1]},
-                                   {"title": "b", "description": "b", "blocked_by": []}]}}
+    bad = {"result": {"children": [{"title": "a", "description": "a", "blockers": [1]},
+                                   {"title": "b", "description": "b", "blockers": []}]}}
     h.script.write({**LEAF, "spec": [TOO_LARGE], "decompose": [bad, _two_children()]})
     item = h.propose()
     h.run()

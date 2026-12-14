@@ -91,8 +91,8 @@ def test_startup_releases_leftover_claims_and_removes_leftover_working_copies(h)
 
 def test_rejecting_an_item_stops_it_and_its_unfinished_children(h):
     h.script.write({**LEAF, "decompose": [{"result": {"children": [
-        {"title": "a", "description": "a", "blocked_by": []},
-        {"title": "b", "description": "b", "blocked_by": [0]},
+        {"title": "a", "description": "a", "blockers": []},
+        {"title": "b", "description": "b", "blockers": [0]},
     ]}}]})
     h.script.add("spec#1", {"result": {"spec": "big", "small_enough": False, "size_reason": "big"}})
     h.script.add("review#2", {"result": {"review_passed": False, "review_notes": "no"}})

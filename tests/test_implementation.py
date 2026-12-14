@@ -99,8 +99,8 @@ def test_a_leaf_that_no_longer_merges_cleanly_goes_back_to_code(h):
     h.write_central(model_servers={"gpu": {"url": "http://a.invalid"}, "gpu2": {"url": "http://b.invalid"}},
                     models={"m": {"id": "fake", "servers": ["gpu", "gpu2"], "context_window": 8192}})
     children = {"result": {"children": [
-        {"title": "one", "description": "one", "blocked_by": []},
-        {"title": "two", "description": "two", "blocked_by": []},
+        {"title": "one", "description": "one", "blockers": []},
+        {"title": "two", "description": "two", "blockers": []},
     ]}}
     h.script.write({**LEAF, "decompose": [children]})
     h.script.add("spec#1", {"result": {"spec": "big", "small_enough": False, "size_reason": "big"}})

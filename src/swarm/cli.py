@@ -100,7 +100,7 @@ def _print_history(h: dict[str, Any]) -> None:
             print(f"  {e['at']}  {e['from'] or '-'} -> {e['to']}  ({e['detail']})")
         elif e["type"] == "run":
             where = f" on {e['server']}" if e["server"] else ""
-            print(f"  {e['at']}  {e['runner']} {e['skill']} attempt {e['attempt']}{where}: {e['outcome']}" + (f" - {e['error']}" if e["error"] else ""))
+            print(f"  {e['at']}  {e['runs_on']} {e['skill']} attempt {e['attempt']}{where}: {e['outcome']}" + (f" - {e['error']}" if e["error"] else ""))
         else:
             print(f"  {e['at']}  {e['type']}: {e['detail']}")
 

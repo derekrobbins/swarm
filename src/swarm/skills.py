@@ -3,7 +3,7 @@
 A skill is a Markdown file whose YAML front matter declares how its worker runs:
 
     ---
-    runner: agent            # agent (a session in a working copy) or model (one call)
+    runs_on: agent           # agent (a session in a working copy) or model (one call)
     model: small             # optional; configuration and then default_model otherwise
     thinking: low            # optional
     tools: [read_files]      # abstract tool names, or tools a module supplies
@@ -34,13 +34,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from swarm.errors import ConfigError
 from swarm.modules.contracts import ABSTRACT_TOOLS
 
-Runner = Literal["agent", "model"]
+RunsOn = Literal["agent", "model"]
 WorkingCopyKind = Literal["none", "base", "item", "branch"]
 
 
 class _Front(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    runner: Runner
+    runs_on: RunsOn
     model: str | None = None
     thinking: str | None = None
     tools: list[str] = Field(default_factory=list)
@@ -53,7 +53,7 @@ class _Front(BaseModel):
 class Skill:
     name: str
     path: Path
-    runner: Runner
+    runs_on: RunsOn
     instructions: str
     tools: list[str]
     time_limit: float
@@ -79,8 +79,8 @@ def parse_skill(path: Path) -> Skill:
         fm = _Front.model_validate(data)
     except ValidationError as e:
         raise ConfigError(f"skill {path}: {e}") from e
-    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runner == "agent" else "none")
-    if fm.runner == "model":
+    working_copy: WorkingCopyKind = fm.working_copy or ("base" if fm.runs_on == "agent" else "none")
+    if fm.runs_on == "model":
         if fm.tools:
             raise ConfigError(f"skill {path}: a model skill is one call and cannot have tools")
         if working_copy != "none":
@@ -90,7 +90,7 @@ def parse_skill(path: Path) -> Skill:
     return Skill(
         name=name,
         path=path,
-        runner=fm.runner,
+        runs_on=fm.runs_on,
         instructions=body.strip(),
         tools=fm.tools,
         time_limit=fm.time_limit,

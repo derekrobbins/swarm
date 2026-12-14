@@ -64,14 +64,26 @@ _Avoid_: Guidance, rules file, context doc
 
 **State**:
 The queue an item rests in, named for the work it is waiting for. An item rests there until something acts on it; being in a state does not by itself mean work is under way.
-_Avoid_: Stage, step, phase, activity
+_Avoid_: Stage, phase, activity, step (as a synonym)
+
+**Terminal state**:
+A state with no work, where an item's flow ends. An item in a terminal state is finished, whichever state it is.
+_Avoid_: Final state, end state, done (as a synonym)
+
+**Step**:
+One piece of the work a state waits for: either a skill run by a worker, or an action Swarm carries out itself. A state's steps run in order on each transition, and a step may be skipped when its requirements fail.
+_Avoid_: Task, job (as synonyms)
+
+**Action**:
+A step Swarm carries out itself, without a worker, such as waiting, recording facts, running verification or merging a branch.
+_Avoid_: Hook, built-in (as a noun)
 
 **Transition**:
-The move of an item from one state to another, made by one or more workers doing the work the item was waiting for.
-_Avoid_: Step, action, move
+The move of an item from one state to another, made by running the steps of the state it was resting in. A transition ends in the first state the item may enter.
+_Avoid_: Step, action, move (as synonyms)
 
 **Requirement**:
-A deterministic check on an item's facts that must pass before the item may enter a state. It never involves a judgment call at the moment it is checked.
+A deterministic check on an item's facts that must pass before the item may enter a state, or before a step runs. It never involves a judgment call at the moment it is checked.
 _Avoid_: Guard, gate, condition
 
 **Origin**:

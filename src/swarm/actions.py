@@ -109,12 +109,12 @@ class MergeBranch:
         _fact_settings(config, where, settings, ("merged", "conflicts"))
 
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
-        copies, vc, repo = t.working_copies, t.project.vc, t.project.repo_path
+        copies, vc, repository = t.working_copies, t.project.vc, t.project.repository_path
         integ, leaf = copies.ensure_integration_branch(), copies.leaf
-        if not vc.branch_exists(repo, leaf):
+        if not vc.branch_exists(repository, leaf):
             raise Stall(f"there is no branch {leaf} to merge")
-        result = vc.merge(repo, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.id}: {item_label(t.item.row, 60)}")
-        vc.delete_branch(repo, leaf)
+        result = vc.merge(repository, leaf, integ, str(copies.scratch_path("merge")), f"Merge item {t.item.id}: {item_label(t.item.row, 60)}")
+        vc.delete_branch(repository, leaf)
         if result["merged"]:
             t.db.set_fact(t.item.id, settings["conflicts"], None)
             t.db.set_fact(t.item.id, settings["merged"], True)
@@ -134,10 +134,10 @@ class Publish:
         hosting = t.project.modules.get(CODE_HOSTING)
         if hosting is None:
             return Outcome.CONTINUE
-        repo, integ = t.project.repo_path, t.working_copies.ensure_integration_branch()
-        hosting.push(repo, integ)
+        repository, integ = t.project.repository_path, t.working_copies.ensure_integration_branch()
+        hosting.push(repository, integ)
         if not t.db.facts(t.item.id).get(settings["pull_request"]):
-            pr = hosting.open_pull_request(repo, integ, t.project.main_branch, item_label(t.item.row, 72), _pull_request_body(t))
+            pr = hosting.open_pull_request(repository, integ, t.project.main_branch, item_label(t.item.row, 72), _pull_request_body(t))
             t.db.set_fact(t.item.id, settings["pull_request"], pr)
         return Outcome.CONTINUE
 
@@ -151,13 +151,13 @@ class AwaitMerge:
         _fact_settings(config, where, settings, ("merged",), ("pull_request",))
 
     def run(self, t: Transition, settings: dict[str, Any]) -> Outcome:
-        repo, integ = t.project.repo_path, t.working_copies.integration
+        repository, integ = t.project.repository_path, t.working_copies.integration
         pr = t.db.facts(t.item.id).get(settings["pull_request"]) if "pull_request" in settings else None
         hosting = t.project.modules.get(CODE_HOSTING)
         if pr and hosting is not None:
-            merged = hosting.is_merged(repo, str(pr["id"]))
+            merged = hosting.is_merged(repository, str(pr["id"]))
         else:
-            merged = t.project.vc.is_merged(repo, integ, t.project.main_branch)
+            merged = t.project.vc.is_merged(repository, integ, t.project.main_branch)
         if not merged:
             return Outcome.REST
         t.db.set_fact(t.item.id, settings["merged"], True)

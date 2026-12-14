@@ -54,7 +54,7 @@ class FindingOut(_Out):
 class ChildOut(_Out):
     title: str = Field(min_length=1)
     description: str = Field(min_length=1, description="What this piece of work must achieve.")
-    blocked_by: list[int] = Field(
+    blockers: list[int] = Field(
         default_factory=list, description="Indexes of earlier children that must be done before this one."
     )
 
@@ -176,9 +176,9 @@ def build_schema(name: str, fields: dict[str, FactDef], kinds: list[str]) -> typ
                 for field_name in children:
                     kids = getattr(self, field_name)
                     for i, child in enumerate(kids):
-                        for b in child.blocked_by:
+                        for b in child.blockers:
                             if not 0 <= b < i:
-                                raise ValueError(f"{field_name}[{i}].blocked_by may only name earlier children, not {b}")
+                                raise ValueError(f"{field_name}[{i}].blockers may only name earlier children, not {b}")
                 return self
 
         _WithChildren.__name__ = original.__name__

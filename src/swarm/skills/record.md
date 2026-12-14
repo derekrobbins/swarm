@@ -1,6 +1,6 @@
 ---
 description: Draft decision records and glossary entries from settled answers.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base

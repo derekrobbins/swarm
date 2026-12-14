@@ -26,7 +26,7 @@ def _calls(h: Harness, skill: str) -> list[dict]:
 
 CUSTOM_TRIAGE = textwrap.dedent("""\
     ---
-    runner: model
+    runs_on: model
     ---
     Triage the request and reply to it.
     """)
@@ -196,7 +196,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
     h.write_central(module_sources=[str(h.central["module_sources"][0]), str(mod)], modules={"web_search": {"module": "tickets"}})
     skill = textwrap.dedent("""\
         ---
-        runner: agent
+        runs_on: agent
         tools: [read_files, lookup_ticket]
         ---
         Label the item.
@@ -215,7 +215,7 @@ def test_modules_can_supply_checks_for_requirements_and_tools_for_workers(h, tmp
 
 
 def test_a_skill_naming_a_tool_no_module_supplies_is_refused(h):
-    skill = "---\nrunner: agent\ntools: [teleport]\n---\nGo.\n"
+    skill = "---\nruns_on: agent\ntools: [teleport]\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "names tool 'teleport'" in h.cli("run", "--until-idle", expect=1)
 
@@ -246,7 +246,7 @@ def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
 
 
 def test_a_skill_may_not_declare_what_it_reads_or_writes(h):
-    skill = "---\nrunner: model\nresult:\n  x: text\n---\nGo.\n"
+    skill = "---\nruns_on: model\nresult:\n  x: text\n---\nGo.\n"
     h.write_skill(h.project_folder() / ".swarm" / "skills", "expand", skill)
     assert "belongs to the step that runs the skill" in h.cli("run", "--until-idle", expect=1)
 

@@ -84,20 +84,20 @@ class Orchestrator:
                 project = project or self.swarm.project(p["id"])
                 vc = project.vc
                 known = {w["path"] for w in self.db.working_copies()}
-                for path in vc.list_working_copies(project.repo_path):
+                for path in vc.list_working_copies(project.repository_path):
                     resolved = Path(path).resolve()
                     if root.resolve() in resolved.parents and str(path) not in known and not any(
                         Path(k).resolve() == resolved for k in known
                     ):
-                        vc.remove_working_copy(project.repo_path, path)
+                        vc.remove_working_copy(project.repository_path, path)
             except Exception:
                 continue
 
-    def _remove(self, repo: str, repository_id: int, path: str) -> None:
+    def _remove(self, repository: str, repository_id: int, path: str) -> None:
         for p in self.db.projects():
             if self.db.repository(p["id"])["id"] == repository_id:
                 try:
-                    self.swarm.project(p["id"]).vc.remove_working_copy(repo, path)
+                    self.swarm.project(p["id"]).vc.remove_working_copy(repository, path)
                 except Exception:
                     pass
         self.db.remove_working_copy(path)

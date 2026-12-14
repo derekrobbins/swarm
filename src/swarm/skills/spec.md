@@ -1,6 +1,6 @@
 ---
 description: Write the spec for an item and judge whether it is small enough to implement.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base

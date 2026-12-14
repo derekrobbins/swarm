@@ -84,7 +84,7 @@ class Step(_Strict):
     skill: str | None = None
     action: str | None = None
     with_: dict[str, Any] = Field(default_factory=dict, alias="with")
-    when: list[Any] = Field(default_factory=list)
+    requires: list[Any] = Field(default_factory=list)
     reads: list[str] = Field(default_factory=list)  # what the worker is shown
     writes: list[str] = Field(default_factory=list)  # the facts the worker returns
 
@@ -357,7 +357,7 @@ def _check_step(config: Config, where: str, step: Step) -> None:
 
     if bool(step.skill) == bool(step.action):
         raise ConfigError(f"{where}: each step names exactly one skill or action")
-    validate_requirements(step.when, where=f"{where}, step {step.skill or step.action}")
+    validate_requirements(step.requires, where=f"{where}, step {step.skill or step.action}")
     if step.action:
         if step.action not in ACTIONS:
             raise ConfigError(f"{where}: unknown action {step.action!r}; expected one of {', '.join(ACTIONS)}")

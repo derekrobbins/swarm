@@ -1,6 +1,6 @@
 ---
 description: Raise questions about behaviour, UI, cohesiveness and remaining detail.
-runner: agent
+runs_on: agent
 tools: [read_files]
 time_limit: 900
 working_copy: base

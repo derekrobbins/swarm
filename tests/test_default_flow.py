@@ -65,7 +65,7 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     assert [r["skill"] for r in runs] == ["classify", "research", "expand", "grill-arch", "grill", "record", "spec", "code", "review"]
     assert all(r["outcome"] == "ok" for r in runs)
     classify = runs[0]
-    assert classify["runner"] == "model" and classify["server"] == "gpu"
+    assert classify["runs_on"] == "model" and classify["server"] == "gpu"
     # A worker sees only the facts its skill declares.
     assert classify["inputs"] == "## request\n\nsay hello"
 
