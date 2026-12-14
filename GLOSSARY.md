@@ -1,0 +1,189 @@
+# Swarm
+
+A platform that manages multiple agentic workers through a software development workflow in which requests are expanded, then decomposed until each piece of work is small, well scoped and well defined.
+
+## Language
+
+### Projects
+
+**Project**:
+A body of software work registered with Swarm, which owns its items and its repository.
+_Avoid_: Repo, workspace
+
+**Repository**:
+A version-controlled codebase belonging to a project. A project has exactly one today, but the two are distinct concepts.
+_Avoid_: Project (as a synonym)
+
+### Work
+
+**Item**:
+A unit of work that can be completed, such as a feature request, bug report, research question, constraint or preference statement.
+_Avoid_: Ticket, issue, job, task (as a synonym)
+
+**Kind**:
+What an item is (feature, bug, research question, constraint and so on), as distinct from where it is in the flow.
+_Avoid_: Type, category
+
+**Impact**:
+A score on an item saying how much it matters, which decides what gets picked up first. Child items inherit it from their parent.
+_Avoid_: Priority, severity
+
+**Decomposition**:
+Splitting an item that is too large into child items, each with its own state. Only items with no children are implemented directly.
+_Avoid_: Breakdown, splitting
+
+**Integration branch**:
+The branch that collects the reviewed, verified changes of a top-level item and all its descendants. Swarm merges into it; only the operator merges it into the main branch.
+_Avoid_: Feature branch, staging branch
+
+**Verification**:
+A project's own mechanical proof that a change works, such as its tests, run by Swarm itself and never taken on a worker's word.
+_Avoid_: CI, checks, validation
+
+**Blocker**:
+An item that must be done before another item can be implemented.
+_Avoid_: Dependency, prerequisite
+
+**Question**:
+Something unresolved about an item, raised together with a set of options and a recommended answer. An item can carry several at once; a consequential question is one only the operator may settle.
+_Avoid_: Request for human input, clarification, issue
+
+**Blind answer**:
+An answer to a question from a worker that was shown the question and the codebase but neither the options nor the recommended answer. If every blind answer agrees with the recommended answer, an inconsequential question is settled without the operator.
+_Avoid_: Second opinion, vote
+
+**Fact**:
+A piece of information recorded against an item, including a worker's judgment call once it has been made.
+_Avoid_: Attribute, property, metadata
+
+**Steering document**:
+Any file in a project's repository that gives standing direction to workers, such as an agent instructions file, a glossary or a decision record. A constraint or preference item is completed by recording it in one.
+_Avoid_: Guidance, rules file, context doc
+
+### Flow
+
+**State**:
+The queue an item rests in, named for the work it is waiting for. An item rests there until something acts on it; being in a state does not by itself mean work is under way.
+_Avoid_: Stage, step, phase, activity
+
+**Transition**:
+The move of an item from one state to another, made by one or more workers doing the work the item was waiting for.
+_Avoid_: Step, action, move
+
+**Requirement**:
+A deterministic check on an item's facts that must pass before the item may enter a state. It never involves a judgment call at the moment it is checked.
+_Avoid_: Guard, gate, condition
+
+**Origin**:
+The state that raised an item's open questions, and to which the item returns once they are settled.
+_Avoid_: Previous state, return state, caller
+
+**Stalled**:
+The mark on an item whose work keeps failing or which has no state it may enter. A stalled item is not picked up until the operator clears it; it is not a state.
+_Avoid_: Blocked, failed, stuck
+
+**Claim**:
+The mark that work is currently under way on an item. It is separate from the item's state and is released if the work is abandoned.
+_Avoid_: Lock, in-progress state, assignment
+
+**Skill**:
+A packaged set of instructions that defines the work a state waits for. A skill is never part of a module, and names the tools its worker needs without reference to any particular agent.
+_Avoid_: Prompt, role, agent definition
+
+**Tool**:
+An ability granted to a worker, such as reading files, editing files, running commands or searching the web, named independently of any particular agent.
+_Avoid_: Capability, permission, function
+
+### Actors
+
+**Worker**:
+One narrow job on one item, carried out either by an agent session or by a single model call, which ends when the job does. Workers are kept as small as possible so that less capable models stay focused.
+_Avoid_: Agent (as a synonym), session, bot
+
+**Model server**:
+A service that serves a model for workers to run against. Swarm only connects to model servers; it never hosts or manages them. The number of model servers sets how many workers can run at once.
+_Avoid_: Endpoint, provider, backend
+
+**Operator**:
+The single human who runs Swarm, proposes items and answers its questions.
+_Avoid_: User, human, developer
+
+**Orchestrator**:
+The long-running Swarm process that picks up resting items, highest impact first, and dispatches workers to act on them.
+_Avoid_: Daemon, scheduler, runner
+
+### Default flow
+
+**Research**:
+The work of establishing facts an item depends on, from the codebase or the web. Nothing may rest on what a model remembers from training.
+_Avoid_: Investigation, discovery
+
+**Finding**:
+A claim established by research, together with its source and a verbatim quote from that source. A finding whose quote cannot be found in its source is discarded.
+_Avoid_: Insight, note, answer
+
+**Expansion**:
+The work of turning a terse request into a full description of the intended behaviour.
+_Avoid_: Elaboration, refinement
+
+**Architecture grilling**:
+The work of raising questions about an item's structure, scope, scale, infrastructure and tech stack.
+_Avoid_: Design review, arch review
+
+**Grilling**:
+The work of raising questions about an item's behaviour, UI, cohesiveness and remaining detail, once architecture grilling has raised none.
+_Avoid_: Review, interrogation, Q&A
+
+**Resolution**:
+The work of settling an item's questions without the operator where that is safe, and passing the rest to the operator.
+_Avoid_: Triage, auto-answer
+
+**Recording**:
+The work of judging which of an item's settled answers deserve a decision record or a glossary entry, and drafting them, before the item is specified.
+_Avoid_: Documentation, write-up
+
+### Modules
+
+**Module type**:
+A capability Swarm relies on, such as Version Control or Agent. Some module types are required for Swarm to run; others are optional.
+_Avoid_: Plugin type, interface, service
+
+**Module**:
+A deterministic integration with existing software that provides one or more module types, such as Git for Version Control. Every module, built-in or shared, is packaged in the same standard format. A module may also supply checks and tools, but never skills.
+_Avoid_: Plugin, implementation, adapter, driver
+
+**Profile**:
+A named set of settings for a module, held in the central configuration. A project picks a profile by name and never holds module settings or credentials itself.
+_Avoid_: Override, environment, account
+
+**Version Control**:
+The required module type for keeping a repository's history locally: creating it, branching, committing and merging.
+_Avoid_: Git (as a synonym), source control
+
+**Code Hosting**:
+The optional module type for publishing a repository remotely and proposing changes to it as pull requests.
+_Avoid_: GitHub (as a synonym), forge, remote
+
+**Agent**:
+The required module type for running a worker as a tool-using session inside a working copy of the repository.
+_Avoid_: Worker (as a synonym), assistant
+
+**Model**:
+The required module type for running a worker as a single model call that returns a structured result, for jobs that need no access to the repository.
+_Avoid_: LLM, completion
+
+**Web Search**:
+The required module type that lets research workers search the web and fetch pages.
+_Avoid_: Browser, internet access
+
+**Sandbox**:
+The optional module type that confines an agent worker to its own working copy, hiding the rest of the operator's files.
+_Avoid_: Container, jail, isolation
+
+**Issue Tracking**:
+The optional module type for mirroring items outward as issues. It reflects items; it is never where they are decided.
+_Avoid_: Tickets, backlog
+
+**Project Management**:
+The optional module type for mirroring items and their states outward onto a board.
+_Avoid_: Board, kanban
