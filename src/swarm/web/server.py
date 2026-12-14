@@ -128,6 +128,12 @@ class _Server(ThreadingHTTPServer):
             self.address_family = socket.AF_INET6
         super().__init__(address, _Handler)
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # A browser that hangs up is not an error worth a traceback in swarm run's output.
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
+
 
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
@@ -152,6 +158,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         try:
             self._check_and_route(method)
+        except ConnectionError:
+            raise  # the browser hung up, so there is no one to show a page to
         except Exception as e:
             self._page(500, "Swarm", "", error=f"Swarm hit an error: {type(e).__name__}: {e}")
 

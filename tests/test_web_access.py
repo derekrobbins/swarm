@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import socket
+import struct
 import sys
+import time
 
 import pytest
 
@@ -52,6 +55,19 @@ def test_an_error_inside_a_handler_is_a_page_and_the_server_keeps_serving(web, m
     assert page.status == 500 and "Swarm hit an error: ZeroDivisionError" in page.html
     monkeypatch.undo()
     assert web.get("/").status == 200
+
+
+def test_a_browser_that_hangs_up_leaves_no_trace_and_the_server_keeps_serving(web, capfd):
+    host = web.url.removeprefix("http://")
+    address, port = host.rsplit(":", 1)
+    with socket.create_connection((address, int(port))) as browser:
+        browser.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+        # Closing with no linger resets the connection, so the server's reply cannot be written.
+        browser.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    assert web.get("/").status == 200
+    # The dropped request is answered on a thread of its own: give it time to print, if it would.
+    time.sleep(0.5)
+    assert capfd.readouterr().err == ""
 
 
 def test_with_a_token_every_page_needs_the_sign_in(h):
