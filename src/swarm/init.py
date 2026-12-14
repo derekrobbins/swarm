@@ -17,6 +17,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
+from swarm.config import machine_file, raw_central
 from swarm.errors import ConfigError, SwarmError
 from swarm.paths import Paths
 
@@ -109,8 +112,9 @@ def diff(paths: Paths, included: Included | None) -> str:
         recorded = copied[0].removeprefix(HEADER_START).split(". ", 1)[0]
     lines = [f"copied from {recorded}; installed is {included.name} {included.version}\n"]
     changes = 0
+    renamed = _renamed_machine(paths, included)
     for rel, source in _files(included.config).items():
-        target = paths.config_dir / rel
+        target = renamed[1] if renamed and rel == renamed[0] else paths.config_dir / rel
         theirs = _lines(source)
         if target.exists():
             ours = _lines(target)
@@ -126,6 +130,25 @@ def diff(paths: Paths, included: Included | None) -> str:
     if not changes:
         lines.append("The copy matches the included configuration.\n")
     return "".join(lines).rstrip("\n")
+
+
+def _renamed_machine(paths: Paths, included: Included) -> tuple[Path, Path] | None:
+    """When the copy names its state machine somewhere other than where the included
+    configuration keeps it: the included machine's path within the included tree, and the
+    copy's machine file. None when they match or either cannot be found."""
+    try:
+        theirs_config = included.config / CONFIG_FILE
+        theirs = machine_file(_read_mapping(theirs_config).get("state_machine"), theirs_config)
+        ours = machine_file(raw_central(paths.config_file).get("state_machine"), paths.config_file)
+        rel = theirs.relative_to(included.config.absolute())
+    except (SwarmError, OSError, ValueError, yaml.YAMLError):
+        return None
+    return None if ours == (paths.config_dir / rel).absolute() else (rel, ours)
+
+
+def _read_mapping(path: Path) -> dict:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
 
 
 def _lines(path: Path) -> list[str]:

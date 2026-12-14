@@ -55,8 +55,10 @@ The copy is yours, and nothing upstream changes it. Its first line records which
 `swarm-defaults` it came from; `swarm init --diff` shows, file by file, what the installed
 version would change in it, without changing anything. `swarm init --force` copies the
 included files again over the ones already there and leaves any file of your own, such as
-an extra skill or agent, alone; each file it replaces that you had changed, such as
-`config.yaml` or `machine.yaml`, it first keeps beside the copy as `<name>.bak`.
+an extra skill or agent, alone. Each file it replaces whose content differs from the new
+copy, such as a `config.yaml` or `machine.yaml` you edited or one the new version changes,
+it first keeps beside the copy as `<name>.bak`, over any older `.bak` of that file: move a
+`.bak` you want to keep before running it again.
 When `config.yaml` already exists, `swarm init` only opens it.
 
 ## Configure
@@ -271,7 +273,8 @@ and its `.swarm/config.yaml` may not hold the state machine's keys.
 ### Upgrading from an earlier swarm
 
 An earlier swarm kept its own settings under the central file, so a central file written for
-it lacks most of what is now required, and every command but `swarm init` refuses it, naming
+it lacks most of what is now required, and every command but `swarm init` and
+`swarm module-test` refuses it, naming
 what it lacks. Move the file aside, run `swarm init` to copy the included configuration, then
 re-apply your own settings to the new copy: `model_servers`, `models`, `default_model`, your
 `modules` and `profiles`, and anything else you had changed. (`swarm init --force` does the
@@ -283,9 +286,9 @@ used to default to 600 seconds and must now be set.
 ### Moving the state machine out of config.yaml
 
 A central `config.yaml` written before the state machine had its own file still holds
-`kinds`, `facts`, `commands` and `states`, and every command but `swarm init` refuses it
-with how to move them. Cut those four keys, with their comments, into `machine.yaml` beside
-`config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
+`kinds`, `facts`, `commands` and `states`, and every command but `swarm init` and
+`swarm module-test` refuses it with how to move them. Cut those four keys, with their
+comments and any under its `platforms:` blocks, into `machine.yaml` beside `config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
 `swarm init --force` to copy the included pair, then re-apply your changes.)
 
 ## Modules

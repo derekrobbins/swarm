@@ -125,7 +125,7 @@ def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine
 
 def test_a_projects_configuration_may_not_hold_the_state_machine(h):
     project = h.project_folder() / ".swarm"
-    said = f"{project / 'config.yaml'}: states belong in the project's state machine, {project / 'machine.yaml'}"
+    said = f"{project / 'config.yaml'}: states belongs in the project's state machine, {project / 'machine.yaml'}"
     h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill"]}}})
     assert said in h.cli("run", "--until-idle", expect=1)
     h.write_project_config({"verification": PASS, "platforms": {sys.platform: {"states": {"expand": {"next": ["grill"]}}}}})
@@ -140,8 +140,11 @@ def test_a_project_may_not_choose_its_own_state_machine(h):
 def test_a_projects_machine_file_holds_only_the_machine(h):
     machine = h.project_folder() / ".swarm" / "machine.yaml"
     h.write_project_machine({"verification": PASS})
-    assert (f"{machine}: verification belong in the configuration, not the state machine, which holds only "
+    assert (f"{machine}: verification belongs in the configuration, not the state machine, which holds only "
             "kinds, facts, commands, states and platforms") in h.cli("run", "--until-idle", expect=1)
+    h.write_project_machine({"state_machine": "{project}/m.yaml"})
+    assert (f"{machine}: state_machine may only be set in the central configuration"
+            in h.cli("run", "--until-idle", expect=1))
 
 
 def test_a_configuration_change_takes_effect_when_saved_without_merging_anything(h):
@@ -292,12 +295,17 @@ def test_a_central_configuration_holding_the_state_machine_says_how_to_move_it(h
     single = {k: v for k, v in h.central.items() if k != "state_machine"}
     single.update(included_machine())
     central.write_text(yaml.safe_dump(single, sort_keys=False), encoding="utf-8")
-    out = h.cli("status", expect=1)
-    assert out.strip() == (
+    said = (
         f"swarm: {central} holds kinds, facts, commands, states, which now belong to the state machine in a file of "
-        f"its own (ADR 0015). Move them to {central.parent}/machine.yaml and add "
+        f"its own (ADR 0015). Move them, with any under platforms:, to {central.parent / 'machine.yaml'} and add "
         f'state_machine: "{{config_dir}}/machine.yaml" to {central}, or run `swarm init --force` to copy the '
         "included configuration and state machine, keeping your files as .bak")
+    for command in (["status"], ["new", "other"], ["propose", "app", "x"], ["run", "--until-idle"]):
+        assert h.cli(*command, expect=1).strip() == said, command
+    single = {k: v for k, v in h.central.items() if k != "state_machine"}
+    single["states"] = included_machine()["states"]
+    central.write_text(yaml.safe_dump(single, sort_keys=False), encoding="utf-8")
+    assert "holds states, which now belongs to the state machine" in h.cli("status", expect=1)
 
 
 def test_a_central_configuration_lacking_only_state_machine_says_to_name_it(h):
@@ -323,11 +331,23 @@ def test_a_missing_state_machine_file_is_refused_with_its_path(h):
     machine = h.home / "config" / "machine.yaml"
     machine.unlink()
     assert h.cli("status", expect=1).strip() == f"swarm: state_machine names {machine}, which does not exist"
+    h.write_central(state_machine="{config_dir}")
+    assert h.cli("status", expect=1).strip() == f"swarm: state_machine names {machine.parent}, which is not a file"
+
+
+def test_the_state_machine_may_be_named_from_the_home_directory(h, monkeypatch):
+    home = h.tmp / "operator"
+    (home / "flows").mkdir(parents=True)
+    (h.home / "config" / "machine.yaml").rename(home / "flows" / "main.yaml")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    h.write_central(state_machine="~/flows/main.yaml")
+    h.cli("status")
 
 
 def test_a_state_machine_file_holds_only_the_machine(h):
     machine = h.home / "config" / "machine.yaml"
-    said = (f"swarm: {machine}: verification belong in the configuration, not the state machine, which holds only "
+    said = (f"swarm: {machine}: verification belongs in the configuration, not the state machine, which holds only "
             "kinds, facts, commands, states and platforms")
     h.write_machine(verification="x")
     assert h.cli("status", expect=1).strip() == said

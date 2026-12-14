@@ -3,8 +3,8 @@
 # the central configuration directory, and the copy is the one to edit: it is the whole
 # central configuration, with nothing under it, and the included files are not read again.
 # `swarm init --diff` shows what a newer version of the included set would change in your
-# copy; `swarm init --force` copies its files again, keeping each one you had changed as
-# <name>.bak, and leaves your own files alone.
+# copy; `swarm init --force` copies its files again, first keeping each one whose content
+# differs from the new copy as <name>.bak, and leaves your own files alone.
 #
 # A setting left out of it is an error, not a value Swarm supplies. A project's
 # .swarm/config.yaml overrides it key by key: mappings merge; lists are replaced whole.

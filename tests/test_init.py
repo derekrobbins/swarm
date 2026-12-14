@@ -193,6 +193,22 @@ def test_init_diff_shows_what_changed_upstream_without_changing_anything(home, e
     assert len(opened(editor)) == 1  # only the first init
 
 
+def test_init_diff_compares_the_state_machine_the_configuration_names(home, editor):
+    swarm("init")
+    config = home / "config"
+    (config / "flows").mkdir()
+    moved = config / "flows" / "main.yaml"
+    (config / "machine.yaml").rename(moved)
+    central = config / "config.yaml"
+    central.write_text(central.read_text().replace('state_machine: "{config_dir}/machine.yaml"',
+                                                   'state_machine: "{config_dir}/flows/main.yaml"'))
+    moved.write_text(moved.read_text() + "# mine\n")
+    out = swarm("init", "--diff")
+    assert f"--- {moved}" in out
+    assert "-# mine" in out
+    assert "/dev/null" not in out
+
+
 def test_init_diff_of_an_unchanged_copy_says_so(home, editor):
     swarm("init")
     out = swarm("init", "--diff")

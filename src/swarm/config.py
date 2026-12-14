@@ -368,20 +368,30 @@ def machine_file(value: Any, central_file: Path) -> Path:
         raise ConfigError(f"state_machine {value!r} names a place Swarm does not know here; "
                           "it may start from {config_dir}") from e
     path = config_dir / path  # an absolute path stays as it is
-    if not path.is_file():
+    if not path.exists():
         raise ConfigError(f"state_machine names {path}, which does not exist")
+    if not path.is_file():
+        raise ConfigError(f"state_machine names {path}, which is not a file")
     return path
 
 
-def _machine_layer(path: Path) -> dict[str, Any]:
+def _machine_layer(path: Path, *, project: bool = False) -> dict[str, Any]:
     """One state machine file, with what it says for this platform merged in. It holds the
     state machine and nothing else."""
     data = _layer(path)
+    if project:
+        bad = [k for k in CENTRAL_ONLY_KEYS if k in data]
+        if bad:
+            raise ConfigError(f"{path}: {', '.join(bad)} may only be set in the central configuration")
     other = sorted(k for k in data if k not in MACHINE_KEYS)
     if other:
-        raise ConfigError(f"{path}: {', '.join(other)} belong in the configuration, not the state machine, "
+        raise ConfigError(f"{path}: {', '.join(other)} {_belong(other)} in the configuration, not the state machine, "
                           "which holds only kinds, facts, commands, states and platforms")
     return data
+
+
+def _belong(keys: list[str]) -> str:
+    return "belongs" if len(keys) == 1 else "belong"
 
 
 def _held(data: dict[str, Any]) -> list[str]:
@@ -395,8 +405,9 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
     held = _held(raw)
     if held:
         raise ConfigError(
-            f"{central_file} holds {', '.join(held)}, which now belong to the state machine in a file of its own "
-            f"(ADR 0015). Move them to {central_file.parent}/machine.yaml and add "
+            f"{central_file} holds {', '.join(held)}, which now {_belong(held)} to the state machine in a file of "
+            f"its own (ADR 0015). Move {'it' if len(held) == 1 else 'them'}, with any under platforms:, to "
+            f"{central_file.parent / 'machine.yaml'} and add "
             f'state_machine: "{{config_dir}}/machine.yaml" to {central_file}, or run `swarm init --force` to copy '
             "the included configuration and state machine, keeping your files as .bak")
     _check_whole(central_file, raw)
@@ -416,11 +427,11 @@ def load_config(central_file: Path, project_folder: Path | None = None) -> Confi
             raise ConfigError(f"{project_file}: {', '.join(bad)} may only be set in the central configuration")
         held = _held(project)
         if held:
-            raise ConfigError(f"{project_file}: {', '.join(held)} belong in the project's state machine, "
+            raise ConfigError(f"{project_file}: {', '.join(held)} {_belong(held)} in the project's state machine, "
                               f"{project_machine_file}")
         raw = deep_merge(raw, project)
         if project_machine_file.is_file():
-            raw = deep_merge(raw, _machine_layer(project_machine_file))
+            raw = deep_merge(raw, _machine_layer(project_machine_file, project=True))
     # A state, fact or command set to null is removed, so a configuration can replace the machine.
     for key in ("states", "facts", "commands"):
         if isinstance(raw.get(key), dict):
