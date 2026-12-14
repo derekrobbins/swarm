@@ -334,6 +334,16 @@ class Db:
         )
         return row["n"] if row else 0
 
+    def visit_counts(self, item_id: int) -> dict[str, int]:
+        """Entries into each state since the item last started afresh."""
+        item = self.item(item_id)
+        assert item is not None
+        rows = self.q(
+            "SELECT to_state, COUNT(*) AS n FROM transitions WHERE item_id=? AND id>? GROUP BY to_state",
+            (item_id, item["visit_epoch"]),
+        )
+        return {r["to_state"]: r["n"] for r in rows}
+
     def stall(self, item_id: int, reason: str) -> None:
         self.x("UPDATE items SET stalled=1, stalled_reason=? WHERE id=?", (reason, item_id))
         self.add_event(item_id, "stalled", reason)

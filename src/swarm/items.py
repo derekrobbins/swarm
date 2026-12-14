@@ -96,6 +96,7 @@ class ItemContext:
             facts=db.facts(self.id),
             children=[Related(c["state"], c["via"]) for c in db.children(self.id)],
             blockers=[Related(b["state"], b["blocker_via"]) for b in db.blockers(self.id)],
+            visits=db.visit_counts(self.id),
         )
 
     # Inputs

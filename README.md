@@ -106,10 +106,11 @@ item afterwards, with each worker's full log.
 ```text
 14:02:07  myapp #1  classify started on desk with qwen (model, attempt 1)
 14:02:09  myapp #1  classify ok after 2.1s
-14:02:09  myapp #1  classify -> research (after classify)
-14:02:51  myapp #1  research failed after 42s: Pi exited with code 1: ...
-14:03:40  myapp #1  stalled: research failed 3 times; last error: Pi exited with code 1: ...
-14:05:12  myapp #1  retry: cleared by the operator
+14:02:09  myapp #1  classify -> expand (after classify)
+14:02:31  myapp #1  expand -> researching (after expand)
+14:02:51  myapp #2  research-web failed after 18s: Pi exited with code 1: ...
+14:03:40  myapp #2  stalled: research-web failed 3 times; last error: Pi exited with code 1: ...
+14:05:12  myapp #2  retry: cleared by the operator
 ```
 
 When a top-level item is finished, Swarm opens one pull request for its integration branch
@@ -124,12 +125,18 @@ commands or modules:
 
 - **States** list their work: skills, each with the facts its worker `reads` and `writes`,
   or Swarm's own generic actions (`wait`, `set_facts`, `record_change`, `verify`,
-  `merge_branch`, `publish`, `await_merge`). They also list the states they may lead to,
+  `merge_branch`, `publish`, `await_merge`, `send_back`, `create_children`, `note`). They also list the states they may lead to,
   and their requirements, written from a fixed set of named checks.
 - **Facts** are defined once, with their type and description, in the `facts:` table; a
   worker's result schema is built from the facts its step writes.
 - **Questions are items.** Resolution (judge, blind answer, match, agree or ask you) is
   ordinary states over them.
+- **Research is items too.** Expansion describes an item only from the request, findings
+  and settled answers, and makes a research request for anything else, even what a model
+  thinks it knows. Each request becomes a research item that one worker carries out from
+  the codebase or from the web. The item is expanded again after each round, for up to 5
+  rounds; research still outstanding after that is recorded on it and marked
+  `research limited` in `swarm status` (ADR 0011).
 - **Commands** such as `propose`, `research`, `answer`, `rework` and `reject` are
   configuration too: each creates an item, sets a fact on an item waiting for you, or
   moves an item.

@@ -67,9 +67,10 @@ def test_tools_are_limited_to_what_each_skill_declares(h):
     h.run()
     tools = {c["context"]["skill"]: c.get("tools") for c in h.script.calls()}
     assert tools["code"] == ["read_files", "edit_files", "run_commands"]
-    for read_only in ("expand", "grill-arch", "grill", "spec", "review"):
+    for read_only in ("grill-arch", "grill", "spec", "review"):
         assert tools[read_only] == ["read_files"], read_only
-    assert tools["classify"] is None  # a direct model call has no tools
+    for model_call in ("classify", "expand"):
+        assert tools[model_call] is None, model_call  # a direct model call has no tools
 
 
 def test_a_change_touching_project_configuration_is_rejected(h):
@@ -120,7 +121,7 @@ def test_a_leaf_that_no_longer_merges_cleanly_goes_back_to_code(h):
 
 
 def test_a_failed_worker_is_retried_then_the_item_stalls_and_retry_clears_it(h):
-    h.script.write({**LEAF, "expand": [{"error": "boom"}, {"error": "boom again"}, {"result": {"description": "d", "unknowns": []}}]})
+    h.script.write({**LEAF, "expand": [{"error": "boom"}, {"error": "boom again"}, {"result": {"description": "d", "research_requests": []}}]})
     item = h.propose()
     h.run()
     status = h.item(item)
@@ -139,7 +140,7 @@ def test_a_failed_worker_is_retried_then_the_item_stalls_and_retry_clears_it(h):
 
 def test_swarm_ends_a_worker_that_runs_past_its_time_limit_and_counts_it_as_a_failure(h):
     h.write_central(skills={"expand": {"time_limit": 0.2}})
-    h.script.write({**LEAF, "expand": [{"hang": 30, "stubborn": True}, {"result": {"description": "d", "unknowns": []}}]})
+    h.script.write({**LEAF, "expand": [{"hang": 30, "stubborn": True}, {"result": {"description": "d", "research_requests": []}}]})
     item = h.propose()
     h.run()
     runs = h.runs(item, "expand")
@@ -181,7 +182,7 @@ def test_an_endless_loop_stalls_at_the_visit_limit_and_retry_lets_it_continue(h)
 
 def test_an_item_with_no_state_it_may_enter_stalls(h):
     h.write_project_config({"verification": PASS, "states": {"expand": {"next": ["grill-arch"]}}})
-    h.script.write({**LEAF, "expand": [{"result": {"description": "d", "unknowns": ["what?"]}}]})
+    h.script.write({**LEAF, "expand": [{"result": {"description": "", "research_requests": []}}]})
     item = h.propose()
     h.run()
     status = h.item(item)
@@ -199,7 +200,7 @@ def test_without_a_verification_command_the_item_stalls_at_code(h):
 
 
 def test_working_copies_are_removed_when_workers_end(h):
-    h.script.write({**LEAF, "expand": [{"error": "boom"}, {"result": {"description": "d", "unknowns": []}}]})
+    h.script.write({**LEAF, "expand": [{"error": "boom"}, {"result": {"description": "d", "research_requests": []}}]})
     h.propose()
     h.run()
     leftover = list((h.home / "data" / "working-copies").rglob("*"))

@@ -110,3 +110,29 @@ def test_blockers_may_only_point_at_earlier_children(h):
     runs = h.runs(item, "decompose")
     assert runs[0]["outcome"] == "invalid" and "earlier children" in runs[0]["error"]
     assert runs[1]["outcome"] == "ok"
+
+
+def test_an_action_creates_children_from_pieces_with_the_facts_they_carry(h):
+    h.write_project_config({
+        "verification": PASS,
+        "facts": {
+            "source": {"type": "one_of", "values": ["codebase", "web"]},
+            "requests": {"type": "pieces", "carries": ["source"]},
+            "parts": {"type": "children", "creates": {"state": "part"}},
+        },
+        "commands": {"split": {"help": "split", "create": {"state": "split"}}},
+        "states": {
+            "split": {"steps": [
+                {"action": "set_facts", "with": {"requests": [{"title": "Tetris", "description": "what Tetris is", "source": "web"}]}},
+                {"action": "create_children", "with": {"from": "requests", "via": "parts"}},
+            ], "next": ["split-done"], "requires": [{"no_children": "parts"}]},
+            "split-done": {"requires": [{"has_children": "parts"}]},
+            "part": {"requires": [{"has_fact": "source"}]},
+        },
+    })
+    out = h.cli("split", "app", "something")
+    item = int(out.split("#")[1].split()[0])
+    h.run()
+    (child,) = [i for i in h.items() if i["parent_id"] == item]
+    assert (child["title"], child["request"]) == ("Tetris", "what Tetris is")
+    assert h.history(child["id"])["facts"]["source"] == "web"

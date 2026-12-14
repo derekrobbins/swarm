@@ -14,6 +14,9 @@ returned value must satisfy, and how the value is recorded.
                                                project, outside this item's own tree
     option                                     the chosen entry of the list held by the
                                                fact named in `choices`
+    one_of                                     one of the strings listed in `values`
+    pieces                                     a list of pieces, each a title, a description
+                                               and the facts listed in `carries`
     kind, impact, title                        the item's kind, impact or title
     findings                                   the fact, keeping only findings whose quote checks
     questions                                  one child item per question (see `creates`)
@@ -107,13 +110,17 @@ class Creates(_Strict):
     kind: str | None = None  # default: the parent's kind
     parts: dict[str, str] = Field(default_factory=dict)  # questions: the fact each part is recorded as
     files_first: FilesFirst | None = None  # children only
+    depth_limited: bool = True  # children only: whether creating them counts toward the depth limit
 
 
 class FactDef(_Strict):
     type: str
     description: str = ""
     choices: str | None = None  # option: the fact holding the list to choose from
+    values: list[str] | None = None  # one_of: what the fact may hold
+    carries: list[str] = Field(default_factory=list)  # pieces: the facts each piece carries
     creates: Creates | None = None  # questions and children
+    mark: str | None = None  # any type: shown in status while the fact is not empty
 
 
 # Recording
@@ -122,11 +129,12 @@ class FactDef(_Strict):
 @dataclass
 class Piece:
     """One child to create: its title (or none, to use the description), what it must
-    achieve, and the indexes of earlier pieces that block it."""
+    achieve, the indexes of earlier pieces that block it, and facts to set on it."""
 
     title: str | None
     description: str
     blockers: list[int] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -154,11 +162,13 @@ class FactType:
     value is recorded as it is."""
 
     takes_choices = False  # its entry names, in `choices`, the fact holding a list
+    takes_values = False  # its entry lists, in `values`, what the fact may hold
+    takes_carries = False  # its entry names, in `carries`, the facts each piece carries
     creates_items = False  # its entry says, in `creates`, where the items it creates go
     raises_questions = False  # the items it creates are decisions about the item, not work
     yes_no = False  # the operator sets it by answering yes or no
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         """The type a worker's value must have, for the result schema."""
         raise NotImplementedError
 
@@ -194,7 +204,7 @@ class Plain(FactType):
     def __init__(self, shape: Any):
         self._shape = shape
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         return self._shape
 
 
@@ -250,7 +260,7 @@ class Option(FactType):
 
     takes_choices = True
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         return int | None
 
     def description(self, fact: FactDef) -> str:
@@ -267,13 +277,57 @@ class Option(FactType):
         r.db.set_fact(r.item.id, name, chosen, r.run_id)
 
 
+class OneOf(FactType):
+    """One of the strings the entry lists in `values`."""
+
+    takes_values = True
+
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
+        assert fact.values
+        return Literal[tuple(fact.values)]  # type: ignore[valid-type]
+
+    def check(self, config: Config, where: str, fact: FactDef) -> None:
+        if not fact.values:
+            raise ConfigError(f"{where}: a fact of type one_of needs `values`, the strings it may hold")
+
+
+class Pieces(FactType):
+    """Pieces of work described but not yet created: each a title, a description and the
+    facts the entry names in `carries`, recorded as plain data."""
+
+    takes_carries = True
+
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
+        return list[piece_model(fact, kinds, table)]  # type: ignore[misc]
+
+    def check(self, config: Config, where: str, fact: FactDef) -> None:
+        for name in fact.carries:
+            carried = _in_table(config, name, f"{where}: carries")
+            # A carried value is set on the child as it is, so only types recorded as they are may be carried.
+            if name in ("title", "description") or type(fact_type(carried)) not in (Plain, Boolean, OneOf):
+                raise ConfigError(f"{where}: a piece cannot carry {name!r}; it may carry only facts recorded as they are "
+                                  "(text, text_list, boolean, integer, data or one_of), other than title and description")
+
+
+def piece_model(fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> type[BaseModel]:
+    """What one piece of a pieces fact must hold."""
+    fields: dict[str, Any] = {
+        "title": (str, Field(min_length=1, description="A short title, under 60 characters.")),
+        "description": (str, Field(min_length=1, description="What this piece must establish or achieve, and why.")),
+    }
+    for carried in fact.carries:
+        f = table[carried]
+        fields[carried] = (fact_type(f).shape(f, kinds, table), Field(description=fact_type(f).description(f) or None))
+    return create_model("Piece", __config__=ConfigDict(extra="forbid"), **fields)
+
+
 class OnItem(FactType):
     """The item's own kind, title or impact rather than a fact."""
 
     def __init__(self, what: Literal["kind", "title", "impact"]):
         self.what = what
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         if self.what == "kind":
             return Literal[tuple(kinds)]  # type: ignore[valid-type]
         return Annotated[int, Field(ge=1, le=5)] if self.what == "impact" else str
@@ -289,7 +343,7 @@ class OnItem(FactType):
 class Findings(FactType):
     """Findings, of which only those whose quote is found in its source are kept (ADR 0006)."""
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         return list[FindingOut]
 
     def record(self, r: Recording, name: str, fact: FactDef, value: Any, plain: Any) -> None:
@@ -323,7 +377,7 @@ class Questions(_Creating):
 
     raises_questions = True
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         return list[QuestionOut]
 
     def check(self, config: Config, where: str, fact: FactDef) -> None:
@@ -360,7 +414,7 @@ class Children(_Creating):
     """Decomposition: each piece becomes a child entering the state `creates` names, with
     blockers on earlier pieces, after any drafted files."""
 
-    def shape(self, fact: FactDef, kinds: list[str]) -> Any:
+    def shape(self, fact: FactDef, kinds: list[str], table: dict[str, FactDef]) -> Any:
         return Annotated[list[ChildOut], Field(min_length=1), AfterValidator(_blockers_point_backwards)]
 
     def check(self, config: Config, where: str, fact: FactDef) -> None:
@@ -386,7 +440,7 @@ class Children(_Creating):
         assert creates is not None
         db, row = r.db, r.item.row
         limit = r.config.limits.depth_limit
-        if row["depth"] + 1 > limit:
+        if creates.depth_limited and row["depth"] + 1 > limit:
             raise Stall(f"decomposition depth limit reached ({limit})")
         first: int | None = None
         ff = creates.files_first
@@ -404,6 +458,8 @@ class Children(_Creating):
                 row["project_id"], piece.description, creates.state, kind=kind or creates.kind, title=piece.title,
                 parent=row, via=name,
             )
+            for k, v in piece.facts.items():
+                db.set_fact(child_id, k, v)
             for b in piece.blockers:
                 db.add_blocker(child_id, created[b], name)
             if first is not None:
@@ -420,6 +476,8 @@ TYPES: dict[str, FactType] = {
     "files": Files(),
     "items": Items(),
     "option": Option(),
+    "one_of": OneOf(),
+    "pieces": Pieces(),
     "kind": OnItem("kind"),
     "impact": OnItem("impact"),
     "title": OnItem("title"),
@@ -453,13 +511,17 @@ def check_fact(config: Config, name: str, fact: FactDef) -> None:
         raise ConfigError(f"{where}: `choices` names the fact holding the list; {_those('takes_choices')} has one, and nothing else")
     if kind.creates_items != (fact.creates is not None):
         raise ConfigError(f"{where}: `creates` says where created items go; {_those('creates_items')} have it, and nothing else")
+    if fact.values is not None and not kind.takes_values:
+        raise ConfigError(f"{where}: `values` lists what the fact may hold; {_those('takes_values')} has it, and nothing else")
+    if fact.carries and not kind.takes_carries:
+        raise ConfigError(f"{where}: `carries` names the facts each piece carries; {_those('takes_carries')} has it, and nothing else")
     kind.check(config, where, fact)
 
 
-def build_schema(name: str, fields: dict[str, FactDef], kinds: list[str]) -> type[BaseModel]:
-    """The schema of a result that writes these facts."""
+def build_schema(name: str, fields: dict[str, FactDef], kinds: list[str], table: dict[str, FactDef]) -> type[BaseModel]:
+    """The schema of a result that writes these facts, defined in the facts table `table`."""
     definitions: dict[str, Any] = {
-        n: (fact_type(f).shape(f, kinds), Field(description=fact_type(f).description(f) or None)) for n, f in fields.items()
+        n: (fact_type(f).shape(f, kinds, table), Field(description=fact_type(f).description(f) or None)) for n, f in fields.items()
     }
     return create_model(f"{name.title().replace('-', '')}Result", __config__=ConfigDict(extra="forbid"), **definitions)
 

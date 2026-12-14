@@ -228,6 +228,11 @@ class Swarm:
             except SwarmError:
                 commands, facts_table = {}, {}
             waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
+            marked = {n: f.mark for n, f in facts_table.items() if f.mark}
+
+            def marks(facts: dict[str, Any], marked: dict[str, str] = marked) -> list[str]:
+                return [mark for name, mark in marked.items() if facts.get(name) not in (None, "", [], {})]
+
             items = []
             for i in self.db.items(p["id"]):
                 entry = {
@@ -235,6 +240,7 @@ class Swarm:
                     "impact": effective_impact(i), "state": i["state"], "parent_id": i["parent_id"],
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
                     "stalled_reason": i["stalled_reason"], "awaiting": None,
+                    "marks": marks(self.db.facts(i["id"])),
                 }
                 if i["state"] in waiting_on:
                     name, effect = waiting_on[i["state"]]

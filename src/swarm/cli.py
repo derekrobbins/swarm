@@ -77,6 +77,7 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
             marks = []
             if i["claimed"]:
                 marks.append("claimed")
+            marks.extend(i["marks"])
             if i["stalled"]:
                 marks.append(f"STALLED: {i['stalled_reason']}")
             indent = "    " if i["parent_id"] else "  "
