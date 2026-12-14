@@ -13,7 +13,6 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from swarm.activity import Activity
@@ -21,6 +20,7 @@ from swarm.engine import Transition
 from swarm.items import Lifecycle, effective_impact
 from swarm.project import ProjectContext
 from swarm.workers import first_servers
+from swarm.working_copies import remove_working_copies_under
 from swarm.errors import SwarmError
 from swarm.machine import distance_to_end
 
@@ -98,14 +98,8 @@ class Orchestrator:
             project = (contexts or {}).get(p["id"])
             try:
                 project = project or self.swarm.project(p["id"])
-                vc = project.vc
-                known = {w["path"] for w in self.db.working_copies()}
-                for path in vc.list_working_copies(project.repository_path):
-                    resolved = Path(path).resolve()
-                    if root.resolve() in resolved.parents and str(path) not in known and not any(
-                        Path(k).resolve() == resolved for k in known
-                    ):
-                        vc.remove_working_copy(project.repository_path, path)
+                known = [w["path"] for w in self.db.working_copies()]
+                remove_working_copies_under(project.vc, project.repository_path, root, keep=known)
             except Exception:
                 continue
 

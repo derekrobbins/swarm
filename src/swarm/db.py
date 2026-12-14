@@ -1,7 +1,8 @@
 """The Swarm db: the single source of truth for items (ADR 0001).
 
 One central SQLite file holds projects, repositories, items, blockers, facts, findings,
-retained web pages, and the permanent history of worker runs and transitions.
+retained web pages, and the permanent history of worker runs and transitions, which goes
+only when the operator removes its project.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from swarm.errors import SwarmError
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -206,6 +209,24 @@ class Db:
         if isinstance(name_or_id, int):
             return self.one("SELECT * FROM projects WHERE id=?", (name_or_id,))
         return self.one("SELECT * FROM projects WHERE name=?", (name_or_id,))
+
+    def remove_project(self, project_id: int) -> list[int]:
+        """Delete the project and everything recorded about it and its items, and return the
+        runs it deleted. Refuses, deleting nothing, while a worker has claimed one of its items."""
+        items = "SELECT id FROM items WHERE project_id=?"
+        with self.tx() as c:
+            claimed = [f"#{r['id']}" for r in c.execute(f"{items} AND claim IS NOT NULL ORDER BY id", (project_id,))]
+            if claimed:
+                raise SwarmError(f"a worker is on {', '.join(claimed)}; stop `swarm run` first (a claim left by"
+                                 " a crashed `swarm run` is released when it next starts)")
+            runs = [r["id"] for r in c.execute(f"SELECT id FROM runs WHERE item_id IN ({items})", (project_id,))]
+            c.execute(f"DELETE FROM blockers WHERE item_id IN ({items}) OR blocker_id IN ({items})", (project_id, project_id))
+            for table in ("facts", "findings", "fetched", "runs", "transitions", "events", "working_copies", "mirrors"):
+                c.execute(f"DELETE FROM {table} WHERE item_id IN ({items})", (project_id,))
+            c.execute("DELETE FROM items WHERE project_id=?", (project_id,))
+            c.execute("DELETE FROM repositories WHERE project_id=?", (project_id,))
+            c.execute("DELETE FROM projects WHERE id=?", (project_id,))
+        return runs
 
     def repository(self, project_id: int) -> sqlite3.Row:
         row = self.one("SELECT * FROM repositories WHERE project_id=?", (project_id,))

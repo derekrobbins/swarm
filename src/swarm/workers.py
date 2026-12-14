@@ -208,7 +208,7 @@ class Workers:
             return _call_with_time_limit(project.modules.get(MODEL).call, request, job.model.time_limit, grace, None)
         assert wc is not None
         agent = project.modules.get(AGENT)
-        scratch = self.shared.paths.runs_dir / str(run_id)
+        scratch = self.shared.paths.run_dir(run_id)
         scratch.mkdir(parents=True, exist_ok=True)
         bridged, handler = self._bridged_tools(skill, run_id)
         bridge = self.shared.bridge if bridged else None

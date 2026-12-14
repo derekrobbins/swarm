@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import threading
 from functools import cached_property
 from pathlib import Path
@@ -19,11 +20,12 @@ from swarm.facts import fact_type
 from swarm.items import Lifecycle, effective_impact, item_label
 from swarm.project import ProjectContext
 from swarm.errors import SwarmError
-from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL
+from swarm.modules.contracts import CODE_HOSTING, VERSION_CONTROL, VersionControl
 from swarm.modules.registry import ModuleLibrary, ProjectModules
 from swarm.paths import Paths, default_paths
 from swarm.servers import ServerPool
 from swarm.skills import load_skills
+from swarm.working_copies import remove_working_copies_under, repository_working_copies
 
 PROJECT_CONFIG_TEMPLATE = """\
 # Project configuration for Swarm. Keys here override the central configuration key by
@@ -148,6 +150,29 @@ class Swarm:
         published = hosting.publish(str(folder), name) if hosting else None
         return {"id": pid, "name": name, "folder": str(folder), "main_branch": main, "published": published}
 
+    def remove_project(self, name: str, delete_folder: bool = False) -> dict[str, Any]:
+        """Unregister the project and delete everything Swarm keeps for it, and its folder
+        too if asked. A published repository and mirrored items are left as they are."""
+        row = self.project_row(name)
+        repository = self.db.repository(row["id"])
+        try:
+            vc: VersionControl | None = self.project(row["id"]).vc
+        except Exception:
+            vc = None  # its configuration cannot be read; its working copies are still deleted
+        runs = self.db.remove_project(row["id"])
+        working_copies = repository_working_copies(self.paths.working_copies_dir, repository["id"])
+        left: list[str] = []
+        if vc is not None and not delete_folder:
+            try:
+                left += remove_working_copies_under(vc, repository["location"], working_copies)
+            except Exception as e:
+                left.append(f"the working copies its repository lists ({e})")
+        doomed = [working_copies, *(self.paths.run_dir(r) for r in runs)] + ([Path(row["folder"])] if delete_folder else [])
+        left += [problem for d in doomed if (problem := _delete(d))]
+        if left:
+            raise SwarmError(f"removed project {name!r}, but could not delete: {'; '.join(left)}")
+        return {"name": name, "folder": row["folder"], "folder_deleted": delete_folder}
+
     # Commands the configuration defines
 
     def command(self, name: str, target: str, text: str | None = None, option: int | None = None) -> dict[str, Any]:
@@ -270,6 +295,17 @@ class Swarm:
         from swarm.orchestrator import Orchestrator
 
         Orchestrator(self).run(until_idle=until_idle)
+
+
+def _delete(directory: Path) -> str | None:
+    """Delete the directory if it exists, or say why it could not be."""
+    try:
+        shutil.rmtree(directory)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return f"{directory} ({e.strerror or e})"
+    return None
 
 
 def _configured(commands: dict[str, CommandDef], name: str, project: str) -> CommandDef:
