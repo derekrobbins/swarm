@@ -59,8 +59,10 @@ kinds: [feature, bug, research_question, constraint, preference, project, questi
 # Every fact, defined once: its type and the description workers are given. A step names
 # the facts its worker reads and writes; Swarm builds the result schema from these
 # definitions. Types: text, text_list, boolean, integer, data (any JSON object), files, option (one of the list
-# in `choices`), kind, impact and title (the item's own), findings (kept only if their
-# quotes check), and questions and children, which create child items as `creates` says.
+# in `choices`), one_of (one of the strings in `values`), pieces (each a title and a description
+# with the facts named in `carries`), kind, impact and title (the item's own), findings (kept only
+# if their quotes check), and questions and children, which create child items as `creates` says.
+# Any fact may have a `mark`, shown in `swarm status` while the fact is not empty.
 facts:
   kind: {type: kind, description: "What the item is."}
   impact: {type: impact, description: "How much it matters, from 1 (barely) to 5 (critical)."}
@@ -74,8 +76,23 @@ facts:
       state: judge
       kind: question
       parts: {options: options, recommended: recommended, tradeoffs: tradeoffs}
-  description: {type: text, description: "The full intended behaviour, in plain language."}
-  unknowns: {type: text_list, description: "Facts you would need researched before this can be described properly. Empty if none."}
+  description: {type: text, description: "The full intended behaviour, in plain language, built only from the request, the findings and the settled answers. Empty if nothing can be described from them yet."}
+  # Expansion plans research: each request becomes a research item from one source.
+  source: {type: one_of, values: [codebase, web], description: "Where the research must look: this repository, or the web."}
+  research_requests:
+    type: pieces
+    carries: [source]
+    description: "Each thing still to be established before the item can be described from evidence alone: what, why, and where to look. Empty if nothing is missing."
+  unresearched:
+    type: pieces
+    carries: [source]
+    mark: research limited
+    description: "Research requested but not carried out, because the item reached its research round limit."
+  research:
+    type: children
+    description: "The item's research items."
+    # Research items are one level deep, so they do not count toward the depth limit.
+    creates: {state: queued, kind: research_question, depth_limited: false}
   drafts: {type: files, description: "Complete contents of each new or changed steering document. Empty if none are deserved."}
   spec: {type: text, description: "What must be built and how it will be checked."}
   small_enough: {type: boolean, description: "True if one focused change by one worker can implement it."}
@@ -129,7 +146,7 @@ commands:
     create: {state: classify}
   research:
     help: ask a standalone research question
-    create: {state: research, kind: research_question}
+    create: {state: expand, kind: research_question}
   answer:
     help: answer a question that is waiting for you
     set:
@@ -165,39 +182,77 @@ states:
     skill: classify
     reads: [request]
     writes: [kind, impact, title]
-    next: [research]
+    next: [expand]
     requires: [no_kind]
 
-  research:
-    skill: research
-    reads: [request, kind, unknowns, questions.answer, findings, parent.description]
-    writes: [findings, questions]
-    next: [questions, done, expand]
-    requires: [has_kind, {kind_not: question}, {not: {fact_true: rejected}}, &answered {children_in: {via: questions, states: [answered]}}]
-
+  # Expansion describes the item from evidence alone and requests research for whatever is
+  # missing. It runs again after each research round, until it requests nothing more or the
+  # item has had 5 rounds; then what is still requested is recorded as unresearched.
   expand:
-    skill: expand
-    reads: [request, kind, findings, questions.answer, parent.description, ancestors.spec]
-    writes: [description, unknowns]
-    next: [conflicts, grill-arch, research]
+    steps:
+      - skill: expand
+        reads: [request, kind, research.request, research.findings, ancestors.research.findings, questions.answer, parent.description, ancestors.spec]
+        writes: [description, research_requests]
+      - action: set_facts
+        with: {unresearched: null}
+        requires: [&rounds_left {visits_below: {state: researching, count: 5}}]
+      - action: set_facts
+        with: {unresearched: {fact: research_requests}}
+        requires: [&limited {fact_not_empty: research_requests}, {not: *rounds_left}]
+      - action: note
+        with: {text: "Research round limit reached (5); the outstanding research requests are recorded as unresearched."}
+        requires: [*limited, {not: *rounds_left}]
+    visit_limit: 10
+    next: [researching, done, conflicts, grill-arch]
     requires:
-      - {kind_not: [research_question, question]}
+      - has_kind
+      - {kind_not: question}
+      - {no_fact: source}
       - {not: {fact_true: rejected}}
+      # The research it requested must be finished.
+      - {children_in: {via: research, states: [done, rejected]}}
       # A sibling it builds on must be done; a constraint it was sent back for must be
       # finished either way, since a rejected constraint no longer applies.
       - {blockers_in: {via: children, states: [done]}}
       - {blockers_in: {via: inflight_plan_conflicts, states: [done, rejected]}}
       - {blockers_in: {via: inflight_code_conflicts, states: [done, rejected]}}
-      - *answered
+      - &answered {children_in: {via: questions, states: [answered]}}
+
+  # Waits while one round of research items is carried out, one per research request.
+  researching:
+    steps:
+      - action: create_children
+        with: {from: research_requests, via: research}
+        requires: [{fact_not_empty: research_requests}]
+      - action: set_facts
+        with: {research_requests: null}
+      - action: wait
+    next: [expand]
+    requires: [{fact_not_empty: research_requests}, *rounds_left, {kind_not: question}, {not: {fact_true: rejected}}]
+
+  # A research item establishes one research request's facts from its one source.
+  research-code:
+    skill: research-code
+    reads: &research_reads [request, questions.answer, parent.request, parent.description]
+    writes: [findings, questions]
+    next: [questions, done]
+    requires: [{fact_is: [source, codebase]}, {not: {fact_true: rejected}}, *answered]
+
+  research-web:
+    skill: research-web
+    reads: *research_reads
+    writes: [findings, questions]
+    next: [questions, done]
+    requires: [{fact_is: [source, web]}, {not: {fact_true: rejected}}, *answered]
 
   # A constraint or preference is checked against the main branch's code and against
   # in-flight work before anything else is decided about it.
   conflicts:
     skill: find-conflicts
-    reads: [request, kind, description, findings, in_flight.title, in_flight.state, in_flight.description, in_flight.spec, in_flight.change]
+    reads: [request, kind, description, research.findings, in_flight.title, in_flight.state, in_flight.description, in_flight.spec, in_flight.change]
     writes: [main_code_conflicts, inflight_code_conflicts, inflight_plan_conflicts, rework_tradeoffs, rework_recommended]
     next: [ask-rework, send-back, grill-arch]
-    requires: [{kind_is: [constraint, preference]}, top_level, {has_fact: description}, {fact_empty: unknowns}, {not: {completed: conflicts}}]
+    requires: [{kind_is: [constraint, preference]}, top_level, {has_fact: description}, {not: {completed: conflicts}}]
 
   # Written code conflicts: the operator decides whether it is reworked (`swarm rework`).
   ask-rework:
@@ -223,14 +278,14 @@ states:
 
   grill-arch:
     skill: grill-arch
-    reads: [request, kind, description, findings, questions.answer, parent.description]
+    reads: [request, kind, description, research.findings, unresearched, questions.answer, parent.description]
     writes: [questions]
     next: [questions, grill]
-    requires: [{has_fact: description}, {fact_empty: unknowns}, *decided, *answered]
+    requires: [{has_fact: description}, *decided, *answered]
 
   grill:
     skill: grill
-    reads: [request, kind, description, findings, questions.answer, parent.description]
+    reads: [request, kind, description, research.findings, unresearched, questions.answer, parent.description]
     writes: [questions]
     next: [questions, record]
     requires: [{completed: grill-arch}, *answered]
@@ -253,7 +308,7 @@ states:
   spec:
     steps:
       - skill: spec
-        reads: [request, kind, description, findings, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
+        reads: [request, kind, description, research.findings, unresearched, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
         writes: [spec, small_enough, size_reason]
       # Reworking a constraint's conflicts on the main branch: one child per conflict,
       # after the child that records the constraint.
@@ -271,10 +326,11 @@ states:
     requires: [{completed: record}, *answered, {any: [[{kind_not: [constraint, preference]}], [has_parent], [{fact_not_empty: drafts}]]}]
 
   # Waits until its blockers are finished, then is refined from expansion: a child after
-  # decomposition, or in-flight work sent back for a constraint.
+  # decomposition, or in-flight work sent back for a constraint. A research item goes
+  # straight to the research for its source.
   queued:
     action: wait
-    next: [expand]
+    next: [research-code, research-web, expand]
     requires: [{not: {fact_true: rejected}}]
 
   children:
@@ -327,7 +383,7 @@ states:
   done:
     requires:
       - any:
-          - [{kind_is: research_question}, {completed: research}, *answered]
+          - [{kind_is: research_question}, {any: [[{completed: expand}], [{completed: research-code}], [{completed: research-web}]]}, *answered]
           - [{fact_true: merged}, has_parent]
           - [{fact_true: merged_to_main}]
           - [{has_children: children}, {children_in: {via: children, states: [done]}}, has_parent]

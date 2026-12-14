@@ -36,7 +36,7 @@ def test_a_small_feature_goes_from_proposal_to_done_once_the_operator_merges(h):
 
     h.run()
     assert h.path(item) == [
-        "classify", "research", "expand", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
+        "classify", "expand", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
     ]
     status = h.item(item)
     assert status == {**status, "kind": "feature", "impact": 3, "title": "Add a greeting", "state": "merge",
@@ -62,7 +62,7 @@ def test_every_worker_run_is_recorded_with_its_inputs(h):
     item = h.propose("say hello")
     h.run()
     runs = h.runs(item)
-    assert [r["skill"] for r in runs] == ["classify", "research", "expand", "grill-arch", "grill", "record", "spec", "code", "review"]
+    assert [r["skill"] for r in runs] == ["classify", "expand", "grill-arch", "grill", "record", "spec", "code", "review"]
     assert all(r["outcome"] == "ok" for r in runs)
     classify = runs[0]
     assert classify["runs_on"] == "model" and classify["server"] == "gpu"
@@ -78,13 +78,13 @@ def test_every_kind_of_work_follows_the_same_machine_to_the_operators_merge(h, k
     item = h.propose(f"a {kind}")
     h.run()
     assert h.path(item) == [
-        "classify", "research", "expand", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
+        "classify", "expand", "grill-arch", "grill", "record", "spec", "code", "review", "merge",
     ]
 
 
-def test_a_proposed_research_question_leaves_at_research(h):
+def test_a_proposed_research_question_is_done_after_expansion(h):
     h.new()
     h.script.write({**LEAF, "classify": [{"result": {"kind": "research_question", "impact": 2, "title": "q"}}]})
     item = h.propose("why is the sky blue?")
     h.run()
-    assert h.path(item) == ["classify", "research", "done"]
+    assert h.path(item) == ["classify", "expand", "done"]

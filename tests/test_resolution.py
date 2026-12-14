@@ -36,7 +36,7 @@ def test_an_inconsequential_question_settles_when_the_blind_answer_matches_the_r
     h.run()
 
     path = h.path(item)
-    assert path[:6] == ["classify", "research", "expand", "grill-arch", "questions", "grill-arch"]
+    assert path[:5] == ["classify", "expand", "grill-arch", "questions", "grill-arch"]
     assert path[-1] == "merge"
     (q,) = _questions(h)
     assert q["parent_id"] == item and q["request"] == "Which file format?"
@@ -91,7 +91,7 @@ def test_the_operators_answer_returns_the_item_to_the_state_that_raised_the_ques
     h.run()
     assert h.item(q["id"])["state"] == "answered"
     assert h.history(q["id"])["facts"]["answer"] == "postgres"
-    assert h.path(item)[4:6] == ["questions", "grill-arch"]
+    assert h.path(item)[3:5] == ["questions", "grill-arch"]
     assert h.item(item)["state"] == "merge"
     # The rerun of grill-arch was shown the answer.
     second = h.runs(item, "grill-arch")[-1]
