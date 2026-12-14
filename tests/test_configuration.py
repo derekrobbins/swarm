@@ -236,3 +236,8 @@ def _module(tmp_path: Path, name: str, provides: str, contract: int = 1, setting
         def create(settings): return M(settings)
         """))
     return d
+
+
+def test_a_model_servers_key_can_come_only_from_an_environment_variable(h):
+    h.write_central(model_servers={"gpu": {"url": "http://a.invalid", "api_key": {"login": "gh"}}})
+    assert "{env: NAME}" in h.cli("run", "--until-idle", expect=1)

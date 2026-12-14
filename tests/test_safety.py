@@ -1,0 +1,72 @@
+"""Workers never hold the operator's credentials, and run confined where a Sandbox is configured."""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from harness import LEAF, Harness
+
+LEAKS = f'"{sys.executable}" -c "import os, sys; sys.exit(1 if os.environ.get(\'OPERATOR_TOKEN\') else 0)"'
+
+
+@pytest.fixture
+def h(tmp_path, monkeypatch) -> Harness:
+    monkeypatch.setenv("OPERATOR_TOKEN", "ghp_operators_own")
+    return Harness(tmp_path, monkeypatch)
+
+
+def _agent_call(h: Harness, skill: str) -> dict:
+    return next(c for c in h.script.calls() if c["context"]["skill"] == skill)
+
+
+def test_agent_workers_get_only_an_allow_listed_environment(h):
+    h.new(verification=LEAKS)
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    environment = _agent_call(h, "code")["environment"]
+    assert "OPERATOR_TOKEN" not in environment
+    assert "PATH" in environment
+
+
+def test_the_verification_command_does_not_see_the_operators_credentials(h):
+    h.new(verification=LEAKS)
+    h.script.write(LEAF)
+    item = h.propose()
+    h.run()
+    assert h.history(item)["facts"]["verification"]["passed"] is True
+
+
+def test_the_operator_can_pass_named_variables_through_to_workers(h, monkeypatch):
+    monkeypatch.setenv("NODE_OPTIONS", "--max-old-space-size=4096")
+    h.new(verification=LEAKS, worker_environment=["NODE_OPTIONS"])
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    environment = _agent_call(h, "code")["environment"]
+    assert environment["NODE_OPTIONS"] == "--max-old-space-size=4096"
+    assert "OPERATOR_TOKEN" not in environment
+
+
+def test_the_orchestrator_refuses_to_start_when_the_configured_sandbox_is_unavailable(h):
+    h.write_central(modules={"sandbox": {"module": "fake-sandbox"}},
+                    profiles={"fake-sandbox": {"default": {"available": False}}})
+    h.new(verification=LEAKS)
+    h.script.write(LEAF)
+    item = h.propose()
+    out = h.cli("run", "--until-idle", expect=1)
+    assert "fake-sandbox" in out and "not available" in out
+    assert h.runs(item) == []
+
+
+def test_the_projects_own_repository_is_read_only_inside_the_sandbox(h):
+    h.write_central(modules={"sandbox": {"module": "fake-sandbox"}})
+    folder = h.new(verification=LEAKS)
+    h.script.write(LEAF)
+    h.propose()
+    h.run()
+    prefix = _agent_call(h, "code")["command_prefix"]
+    assert f"--ro={folder}" in prefix
+    assert f"--write={folder}" not in prefix

@@ -131,3 +131,12 @@ def test_unknown_items_and_projects_are_reported(h):
     assert "no project named 'nope'" in h.cli("propose", "nope", "x", expect=1)
     assert "no item 99" in h.cli("retry", "99", expect=1)
     assert "is not stalled" in h.cli("retry", str(h.propose()), expect=1)
+
+
+def test_an_item_with_no_impact_does_not_jump_ahead_of_important_work(h):
+    h.script.write(LEAF)
+    important = h.propose("important")
+    h.cli("impact", str(important), "5")
+    question = h.research("which library?")
+    h.run()
+    assert _first_run(h, important, "classify") < _first_run(h, question, "research")

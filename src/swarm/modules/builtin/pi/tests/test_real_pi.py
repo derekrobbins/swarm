@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from swarm.environment import worker_environment
 from swarm.modules.loader import ModuleDir, load_module
 from swarm.modules.manifest import read_manifest
 from swarm.testing.http import RecordedServer, Response
@@ -46,6 +47,7 @@ def _request(tmp_path, url, tools=("read_files",)):
         "model": {"id": "stand-in", "context_window": 16384, "thinking": None},
         "tools": list(tools), "bridged_tools": [], "tool_bridge": None,
         "working_copy": str(wc), "scratch": str(scratch), "command_prefix": [],
+        "environment": worker_environment([]),
     }
 
 

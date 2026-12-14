@@ -1,6 +1,7 @@
 """The Pi module against a stand-in process that replays recorded event streams."""
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -27,7 +28,8 @@ def _run(tmp_path, stream_name, **request):
         "schema": SCHEMA, "time_limit": 20, "server": {"url": "http://gpu:8080/v1", "api_key": "sekrit-key"},
         "model": {"id": "qwen4", "context_window": 32768, "thinking": "low"},
         "tools": ["read_files"], "bridged_tools": [], "tool_bridge": None,
-        "working_copy": str(wc), "scratch": str(scratch), "command_prefix": [], **request,
+        "working_copy": str(wc), "scratch": str(scratch), "command_prefix": [],
+        "environment": {"PATH": os.environ["PATH"]}, **request,
     }
     out = stand_in(stream).run(req)
     started = json.loads(stream.with_suffix(".argv.json").read_text())
@@ -107,3 +109,11 @@ def test_the_sandbox_prefix_wraps_the_command(tmp_path):
         pytest.skip("fake sandbox not present")
     out, _, _ = _run(tmp_path, "report", command_prefix=prefix)
     assert out["ok"]
+
+
+def test_pi_starts_with_only_the_environment_swarm_gives_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPERATOR_TOKEN", "ghp_operators_own")
+    out, started, _ = _run(tmp_path, "report", environment={"PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
+    assert out["ok"]
+    assert "OPERATOR_TOKEN" not in started["names"]
+    assert {"PATH", "LANG", "SWARM_MODEL_API_KEY"} <= set(started["names"])

@@ -10,6 +10,8 @@ from __future__ import annotations
 import threading
 import time
 
+from swarm.environment import worker_environment
+
 MODULE_TYPE = "agent"
 
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False}
@@ -37,6 +39,7 @@ def request(tmp_path, run_id="1", time_limit=30.0):
         "working_copy": str(wc),
         "scratch": str(scratch),
         "command_prefix": [],
+        "environment": worker_environment([]),
     }
 
 

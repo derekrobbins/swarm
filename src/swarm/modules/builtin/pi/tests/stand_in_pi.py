@@ -17,6 +17,7 @@ stream = Path(args[args.index("--stand-in-stream") + 1])
 stream.with_suffix(".argv.json").write_text(json.dumps({
     "argv": args, "cwd": os.getcwd(),
     "env": {k: v for k, v in os.environ.items() if k.startswith(("SWARM_", "PI_"))},
+    "names": sorted(os.environ),
 }))
 for line in stream.read_text().splitlines():
     event = json.loads(line)

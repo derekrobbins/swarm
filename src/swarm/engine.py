@@ -8,6 +8,7 @@ actions (resolve, operator, wait, merge).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ValidationError
 from swarm.bridge import FETCH_PAGE_TOOL, SEARCH_WEB_TOOL
 from swarm.config import Config, StateDef
 from swarm.db import now
+from swarm.environment import worker_environment
 from swarm.errors import ConfigError, Stall
 from swarm.findings import check_quote
 from swarm.machine import ItemView, ModuleCheck, passes, route
@@ -73,6 +75,17 @@ class Env:
 
     def state(self, name: str) -> StateDef:
         return self.config.states[name]
+
+    def sandbox(self) -> Any:
+        """The configured Sandbox module, or None if none is configured. Raises if it is configured
+        but cannot run here: agent workers never fall back to running unconfined."""
+        sandbox = self.modules.get(SANDBOX)
+        if sandbox is not None and not sandbox.available():
+            choice = self.config.modules.get(SANDBOX)
+            name = choice.module if choice else SANDBOX
+            raise ConfigError(f"the Sandbox module {name!r} is not available here; install what it needs, "
+                              "or set `modules: {sandbox: null}` to run agent workers unconfined")
+        return sandbox
 
     def skill(self, name: str) -> Skill:
         if name not in self.skills:
@@ -346,10 +359,7 @@ class Transition:
              inputs: str, feedback: str | None, schema: type[BaseModel], wc: Path | None) -> dict[str, Any]:
         config = self.env.config
         server_cfg = config.model_servers[server]
-        api_key = None
-        if server_cfg.api_key and "env" in server_cfg.api_key:
-            import os
-            api_key = os.environ.get(server_cfg.api_key["env"])
+        api_key = os.environ.get(server_cfg.api_key["env"]) if server_cfg.api_key else None
         request: dict[str, Any] = {
             "run_id": str(run_id),
             "context": {"skill": skill.name, "item_id": self.item_id, "project": self.env.project["name"], "state": self.state},
@@ -367,6 +377,7 @@ class Transition:
             assert wc is not None
             scratch = self.swarm.paths.runs_dir / str(run_id)
             scratch.mkdir(parents=True, exist_ok=True)
+            request["environment"] = worker_environment(config.worker_environment)
             bridged, handler = self.bridged_tools(skill, run_id)
             if bridged:
                 token = self.swarm.bridge.grant({t["name"] for t in bridged}, handler)
@@ -437,10 +448,16 @@ class Transition:
         return tools, handler
 
     def sandbox_prefix(self, wc: Path, writable: list[str]) -> list[str]:
-        sandbox = self.env.modules.get(SANDBOX)
-        if sandbox is None or not sandbox.available():
+        try:
+            sandbox = self.env.sandbox()
+        except ConfigError as e:
+            raise Stall(str(e)) from e
+        if sandbox is None:
             return []
-        return list(sandbox.command_prefix(str(wc), writable, [str(wc / PROTECTED_DIR), str(self.env.folder / PROTECTED_DIR)]))
+        # The project's own repository is read-only: a worker that could write its hooks or
+        # refs would act through Swarm's own git commands.
+        read_only = list(dict.fromkeys([str(wc / PROTECTED_DIR), self.env.repo_path, str(self.env.folder / PROTECTED_DIR)]))
+        return list(sandbox.command_prefix(str(wc), writable, read_only))
 
     # Working copies
 
@@ -525,6 +542,7 @@ class Transition:
         try:
             proc = subprocess.run(
                 args, cwd=wc, shell=not prefix, capture_output=True, text=True,
+                env=worker_environment(self.env.config.worker_environment),
                 encoding="utf-8", errors="replace", timeout=self.env.config.limits.verification_timeout,
             )
         except subprocess.TimeoutExpired:

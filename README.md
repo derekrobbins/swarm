@@ -43,7 +43,14 @@ profiles:
 ```
 
 Each model server runs one worker at a time, so adding a server adds capacity. Secrets are
-named by where they come from (`{env: NAME}` or `{login: gh}`), never written in the file.
+named by where they come from, never written in the file: a model server's key with
+`{env: NAME}`, a module's secret with `{env: NAME}` or, where the module supports it, a
+login such as `{login: gh}`.
+
+Workers and the verification command never see your credentials: they start with only
+`PATH`, `HOME`, the locale and the temporary directory from your environment. Name any other
+variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, agent workers run
+inside bubblewrap; if it is configured but missing, `swarm run` refuses to start.
 
 Each project has `.swarm/config.yaml`, which overrides the central file key by key. At the
 least, set the command that proves a change works:

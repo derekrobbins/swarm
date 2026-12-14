@@ -4,3 +4,7 @@ description: A Sandbox that confines nothing and records what it was asked, for 
 provides:
   sandbox: 1
 entry: fake_sandbox.py:create
+settings:
+  available:
+    type: boolean
+    default: true

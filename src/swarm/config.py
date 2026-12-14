@@ -39,8 +39,8 @@ class ModelServer(_Strict):
     @field_validator("api_key")
     @classmethod
     def _secret(cls, v: Any) -> dict[str, str] | None:
-        if v is not None and (not isinstance(v, dict) or len(v) != 1 or next(iter(v)) not in ("env", "login")):
-            raise ValueError("api_key names where the key comes from, such as {env: NAME}; never the key itself")
+        if v is not None and (not isinstance(v, dict) or list(v) != ["env"] or not isinstance(v["env"], str)):
+            raise ValueError("api_key names the environment variable the key comes from, {env: NAME}; never the key itself")
         return v
 
 
@@ -137,6 +137,7 @@ class Config(_Strict):
     modules: dict[str, ModuleChoice | None]
     skills: dict[str, SkillSettings]
     verification: str | None
+    worker_environment: list[str]
     limits: Limits
     resolution: Resolution
     kinds: list[str]

@@ -137,7 +137,7 @@ class Pi:
         cmd = [*request.get("command_prefix", []), *self.command, *self.extra_args, *args, "--", prompt]
         bridge = request.get("tool_bridge") or {}
         env = {
-            **os.environ,
+            **request.get("environment", {}),
             "PI_OFFLINE": "1",
             "SWARM_RESULT_SCHEMA": str(schema_file),
             "SWARM_TOOLS": str(tools_file),

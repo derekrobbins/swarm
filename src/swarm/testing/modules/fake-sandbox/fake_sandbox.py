@@ -12,10 +12,10 @@ RUNNER = str(Path(__file__).with_name("run.py"))
 
 class FakeSandbox:
     def __init__(self, settings: dict[str, Any]):
-        pass
+        self._available = settings.get("available", True)
 
     def available(self) -> bool:
-        return True
+        return bool(self._available)
 
     def command_prefix(self, working_copy: str, writable: list[str], read_only: list[str]) -> list[str]:
         return [sys.executable, RUNNER, f"--write={working_copy}", *[f"--write={p}" for p in writable],

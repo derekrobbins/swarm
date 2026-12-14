@@ -89,7 +89,10 @@ class Agent(Protocol):
         request: {run_id, instructions, inputs, feedback, tools: [abstract names],
         bridged_tools: [{name, description, parameters}], tool_bridge: {url, token} | None,
         working_copy, scratch, schema, time_limit, server: {url, api_key},
-        model: {id, context_window, thinking}, command_prefix: [str]}
+        model: {id, context_window, thinking}, command_prefix: [str], environment: {name: value}}
+
+        The worker process starts with exactly `environment` (the operator's allow-listed
+        variables) plus whatever the module itself sets; never the orchestrator's own environment.
 
         Returns {"ok": True, "result": {...}, "log": str} or {"ok": False, "error": str, "log": str}.
         """

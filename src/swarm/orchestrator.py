@@ -21,7 +21,7 @@ from swarm.modules.contracts import VERSION_CONTROL
 if TYPE_CHECKING:
     from swarm.app import Swarm
 
-UNCLASSIFIED_IMPACT = 6  # an item without an impact yet is picked first, so it gets one
+UNRATED_IMPACT = 3  # an item without an impact yet (not classified, or never classified) ranks mid-range
 SWEEP_EVERY = 30.0
 
 
@@ -60,7 +60,9 @@ class Orchestrator:
         envs = {}
         for p in self.db.projects():
             try:
-                envs[p["id"]] = self.swarm.checked_env(p["id"])
+                env = self.swarm.checked_env(p["id"])
+                env.sandbox()
+                envs[p["id"]] = env
             except SwarmError as e:
                 raise SwarmError(f"project {p['name']!r}: {e}") from e
         self.sweep(envs)
@@ -129,7 +131,7 @@ class Orchestrator:
                     continue
                 if any(b["state"] != done for b in self.db.blockers(item["id"])):
                     continue
-                impact = item["impact_override"] or item["impact"] or UNCLASSIFIED_IMPACT
+                impact = item["impact_override"] or item["impact"] or UNRATED_IMPACT
                 key = (-impact, dist.get(item["state"], 99), item["created_at"], item["id"])
                 out.append((key, env, item))
         out.sort(key=lambda c: c[0])
