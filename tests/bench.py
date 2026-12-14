@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from driver import INCLUDED, included_configuration
+from driver import DEFAULT_SET, included_configuration
 from swarm.config import Config, deep_merge, validate_config
 from swarm.db import Db
 from swarm.items import Lifecycle
@@ -96,4 +96,4 @@ def git_module() -> Any:
     """The built-in Git module, for tests that need real working copies."""
     from swarm.modules.loader import load_module
 
-    return load_module(INCLUDED / "modules" / "git")
+    return load_module(DEFAULT_SET / "modules" / "git")

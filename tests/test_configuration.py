@@ -110,7 +110,7 @@ def test_version_control_is_required_by_every_machine(h):
 
 
 def test_a_project_overrides_one_state_and_keeps_the_rest_of_the_central_machine(h):
-    strict = (INCLUDED / "skills" / "review.md").read_text()
+    strict = (INCLUDED.config / "skills" / "review.md").read_text()
     h.write_skill(h.project_folder() / ".swarm" / "skills", "strict-review", strict.replace("You review", "You strictly review"))
     h.write_project_config({"verification": PASS, "states": {"review": {"skill": "strict-review"}}})
     h.script.write({**LEAF, "strict-review": [{"result": {"review_passed": True, "review_notes": "strictly fine"}}]})
@@ -133,7 +133,7 @@ def test_a_configuration_change_takes_effect_when_saved_without_merging_anything
 
 
 def test_skills_are_overridden_centrally_and_then_per_project(h):
-    shipped = (INCLUDED / "skills" / "classify.md").read_text()
+    shipped = (INCLUDED.config / "skills" / "classify.md").read_text()
     h.write_skill(h.home / "config" / "skills", "classify", shipped.replace("You classify", "CENTRAL classify"))
     h.script.write(LEAF)
     h.propose("a")

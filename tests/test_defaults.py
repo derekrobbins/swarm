@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from driver import FAKES_DIR, INCLUDED, LEAF, Driver, included_configuration
+from driver import DEFAULT_SET, FAKES_DIR, LEAF, Driver, included_configuration
 from swarm.config import load_config, source_dirs
 from swarm.errors import ConfigError
 
@@ -61,7 +61,7 @@ def test_a_bad_skill_source_is_refused_before_anything_runs(h):
 
 def test_a_module_source_may_name_an_installed_packages_directory(h):
     assert source_dirs(["package:swarm_defaults/modules", "package:swarm.testing/modules", "package:swarm_defaults"]) == [
-        INCLUDED / "modules", FAKES_DIR, INCLUDED]
+        DEFAULT_SET / "modules", FAKES_DIR, DEFAULT_SET]
     h.write_central(module_sources=["package:swarm_defaults/modules", "package:swarm.testing/modules"])
     h.script.write(LEAF)
     item = h.propose()
@@ -96,8 +96,8 @@ def test_a_package_source_stays_inside_its_package(tmp_path):
 def test_a_package_source_must_name_a_directory_the_package_has():
     with pytest.raises(ConfigError, match=r"source 'package:swarm_defaults/nowhere': package 'swarm_defaults' has no directory 'nowhere'"):
         source_dirs(["package:swarm_defaults/nowhere"])
-    with pytest.raises(ConfigError, match=r"has no directory 'config.yaml'"):
-        source_dirs(["package:swarm_defaults/config.yaml"])
+    with pytest.raises(ConfigError, match=r"has no directory 'config/config.yaml'"):
+        source_dirs(["package:swarm_defaults/config/config.yaml"])
 
 
 def test_the_defaults_placeholder_is_refused_with_what_replaced_it(h, tmp_path):

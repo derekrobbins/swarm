@@ -40,7 +40,7 @@ ACTIONS = (
 
 # Commands that act on Swarm itself rather than on the state machine; configuration
 # defines every other command.
-BUILTIN_COMMANDS = ("new", "remove", "run", "status", "history", "retry", "impact", "module-test")
+BUILTIN_COMMANDS = ("init", "new", "remove", "run", "status", "history", "retry", "impact", "module-test")
 
 # What a step may read besides facts.
 ITEM_PROPERTIES = ("request", "title", "kind", "impact", "state")

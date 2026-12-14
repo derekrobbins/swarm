@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import bench
-from driver import INCLUDED
+from driver import DEFAULT_SET
 from swarm.errors import ModuleError
 from swarm.modules.loader import discover, load_module
 from swarm.modules.registry import ModuleLibrary, ProjectModules
@@ -188,4 +188,4 @@ def test_a_module_may_only_be_chosen_for_a_module_type_it_provides(tmp_path):
     write_module(tmp_path)
     config = bench.config({"modules": {"harness": {"module": "sample"}}})
     with pytest.raises(ModuleError, match="module 'sample' is configured for harness but does not provide it"):
-        ProjectModules(ModuleLibrary([INCLUDED / "modules", tmp_path]), config)
+        ProjectModules(ModuleLibrary([DEFAULT_SET / "modules", tmp_path]), config)

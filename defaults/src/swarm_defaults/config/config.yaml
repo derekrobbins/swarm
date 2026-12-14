@@ -1,4 +1,8 @@
-# Swarm's included configuration: a whole central configuration, with nothing under it.
+# Swarm's included configuration. `swarm init` copies this file, with the skills and agents
+# beside it, into the central configuration directory, and the copy is the one to edit: it is
+# the whole central configuration, with nothing under it, and this file is not read again.
+# `swarm init --diff` shows what a newer version of this file changes in your copy.
+#
 # A setting left out of it is an error, not a value Swarm supplies. A project's
 # .swarm/config.yaml overrides it key by key: mappings merge (so the state machine merges
 # per state); lists are replaced whole.

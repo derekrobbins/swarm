@@ -36,16 +36,33 @@ Any of these can be swapped for another module of the same module type; see
 
 ## Install
 
+Swarm comes as two distributions: `swarm`, the engine, and `swarm-defaults`, the default set,
+which holds the included configuration and the modules it names and ships the `swarm`
+command. Install the default set; it brings the engine with it:
+
 ```sh
-uv tool install .
+uv tool install ./defaults
 ```
+
+The first command to run is `swarm init`. It copies the included configuration into the
+central configuration directory and opens it in your editor (`$VISUAL`, else `$EDITOR`, else
+the platform's way of opening a file); every other command refuses to run until it exists.
+It copies `config.yaml`, the skills in `skills/` and the harness's agents in
+`modules/pi/agents/`. Modules are not copied: the configuration names them as
+`package:swarm_defaults/modules`, and upgrading `swarm-defaults` upgrades them in place.
+
+The copy is yours, and nothing upstream changes it. Its first line records which version of
+`swarm-defaults` it came from; `swarm init --diff` shows, file by file, what the installed
+version would change in it, without changing anything. `swarm init --force` copies the
+included files again over the ones already there and leaves any file of your own, such as
+an extra skill or agent, alone. When `config.yaml` already exists, `swarm init` only opens it.
 
 ## Configure
 
 Swarm reads one central file: `config.yaml` in the platform's configuration directory
 (`~/.config/swarm/` on Linux, `~/Library/Application Support/swarm/` on macOS), or
-`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set. It holds only how to reach
-your model servers and which modules to use:
+`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set. `swarm init` writes it; what you
+will want to change first is how to reach your model servers and which modules to use:
 
 ```yaml
 projects_dir: ~/projects
@@ -131,8 +148,9 @@ merge it, Swarm marks the item done.
 
 ## The workflow is configuration
 
-The default state machine lives in [src/swarm_defaults/config.yaml](src/swarm_defaults/config.yaml),
-beside Swarm's code, not in it. Nothing in Swarm's code knows its states, skills, facts,
+The default state machine lives in
+[defaults/src/swarm_defaults/config/config.yaml](defaults/src/swarm_defaults/config/config.yaml),
+in the default set, not in Swarm's code, and your copy of it is what runs. Nothing in Swarm's code knows its states, skills, facts,
 commands or modules:
 
 - **States** list their work: skills, each with the facts its worker `reads` and `writes`,
@@ -188,7 +206,7 @@ when the state machine uses them: a Harness when any step runs a skill, Web Sear
 skill uses `search_web`, and whatever a step's action needs. A project is refused at startup,
 naming what needs a missing module type.
 A module is a directory with a `module.yaml` manifest; the default ones in
-[src/swarm_defaults/modules/](src/swarm_defaults/modules/) are written the same way as
+[defaults/src/swarm_defaults/modules/](defaults/src/swarm_defaults/modules/) are written the same way as
 yours. Modules are found only in the directories `module_sources` lists in the central
 configuration, so add yours after the default set:
 

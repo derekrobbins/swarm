@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from driver import FAKES_DIR, INCLUDED
+from driver import DEFAULT_SET, FAKES_DIR
 
 
 
@@ -19,7 +19,7 @@ def _module_test(path: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_default_module_passes_its_contract_suite_and_its_own_tests():
-    proc = _module_test(INCLUDED / "modules" / "searxng")
+    proc = _module_test(DEFAULT_SET / "modules" / "searxng")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "passed" in proc.stdout
 

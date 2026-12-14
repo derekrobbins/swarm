@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import io
 import json
 import os
-import shutil
+import shlex
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,17 +18,23 @@ import yaml
 
 from swarm.cli import main
 from swarm.config import deep_merge
+from swarm.init import Included
 from swarm.testing.script import Script
 
 FAKES_DIR = Path(__file__).resolve().parents[1] / "src" / "swarm" / "testing" / "modules"
 
-# The included set. Swarm's code never names it; the tests may.
-INCLUDED = Path(str(resources.files("swarm_defaults")))
+# The default set, and the configuration it includes. Swarm's code never names it; the tests may.
+DEFAULT_SET = Path(str(resources.files("swarm_defaults")))
+INCLUDED = Included(config=DEFAULT_SET / "config", name="swarm-defaults",
+                    version=importlib.metadata.version("swarm-defaults"))
+
+# An editor that opens nothing, for `swarm init`.
+NO_EDITOR = shlex.join([sys.executable, "-c", "pass"])
 
 
 def included_configuration() -> dict[str, Any]:
     """The included config.yaml, as written."""
-    return yaml.safe_load((INCLUDED / "config.yaml").read_text(encoding="utf-8"))
+    return yaml.safe_load((INCLUDED.config / "config.yaml").read_text(encoding="utf-8"))
 
 
 def verify_file_exists(name: str) -> str:
@@ -61,12 +68,15 @@ class Driver:
         self.script.write({})
         self.hosting_state = tmp_path / "hosting.json"
         self.mirror_state = tmp_path / "mirror.json"
-        # The central configuration is the included one, as `swarm init` would copy it,
-        # with these settings over it. Its platform settings are left out so every platform
-        # runs the same machine.
-        included = included_configuration()
+        # The central configuration is the included one, copied by `swarm init`, with these
+        # settings over it. Its platform settings are left out so every platform runs the
+        # same machine.
+        monkeypatch.setenv("VISUAL", NO_EDITOR)
+        self.cli("init")
+        copied = (self.home / "config" / "config.yaml").read_text(encoding="utf-8")
+        self.header = copied.splitlines()[0]
+        included = yaml.safe_load(copied)
         included.pop("platforms", None)
-        shutil.copytree(INCLUDED / "skills", self.home / "config" / "skills", dirs_exist_ok=True)
         self.central: dict[str, Any] = deep_merge(included, {
             "projects_dir": str(tmp_path / "projects"),
             "model_servers": {"gpu": {"url": "http://model.invalid/v1", "slots": 1}},
@@ -95,7 +105,7 @@ class Driver:
         self.central = deep_merge(self.central, overrides)
         path = self.home / "config" / "config.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(yaml.safe_dump(self.central, sort_keys=False), encoding="utf-8")
+        path.write_text(self.header + "\n" + yaml.safe_dump(self.central, sort_keys=False), encoding="utf-8")
 
     def project_folder(self, name: str = "app") -> Path:
         return self.tmp / "projects" / name
@@ -113,7 +123,7 @@ class Driver:
     def cli(self, *args: str, expect: int = 0) -> str:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = main(list(args))
+            code = main(list(args), included=INCLUDED)
         assert code == expect, f"swarm {' '.join(args)} exited {code}: {err.getvalue()}{out.getvalue()}"
         return out.getvalue() + err.getvalue()
 
