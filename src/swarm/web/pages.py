@@ -12,6 +12,7 @@ import json
 from typing import Any
 from urllib.parse import quote
 
+from swarm.app import removal_notice
 from swarm.items import item_ref
 
 
@@ -85,20 +86,24 @@ def item_commands(project: str, entry: dict[str, Any], machine: dict[str, Any], 
     return f'<div class="commands">{"".join(forms)}</div>' if forms else ""
 
 
-def _create_forms(project: str, machine: dict[str, Any], next: str) -> str:
-    """One form per command that creates items, and the form that removes the project."""
-    base = _project_url(project)
+def _create_forms(project: dict[str, Any], machine: dict[str, Any], next: str) -> str:
+    """One form per command that creates items, and the form that removes the project, which
+    says what removing it deletes."""
+    name = project["project"]
+    base = _project_url(name)
     forms = [
         _form(
             f"{base}/command/{quote(c['name'], safe='')}", next,
-            f'<input type="text" name="text" value=""> <button>{_e(c["name"])}</button> <span class="help">{_e(c["help"])}</span>',
+            f'<textarea name="text" rows="2"></textarea> <button>{_e(c["name"])}</button> <span class="help">{_e(c["help"])}</span>',
         )
         for c in machine["commands"]
         if c["effect"] == "create"
     ]
+    notice = removal_notice(name, len(project["items"]), project["folder"], delete_folder=False)
     remove = _form(
         f"{base}/remove", next,
-        f'<label>Type {_e(project)} to confirm <input type="text" name="confirm" value=""></label> '
+        f"<p>{_e(notice)}</p>"
+        f'<label>Type {_e(name)} to confirm <input type="text" name="confirm" value=""></label> '
         '<label><input type="checkbox" name="delete_folder" value="yes"> delete its folder too</label> '
         "<button>remove project</button>",
     )
@@ -107,8 +112,10 @@ def _create_forms(project: str, machine: dict[str, Any], next: str) -> str:
 
 def layout(title: str, body: str, attention: int, error: str | None = None, seq: int | None = None) -> str:
     """The whole document around a page's body; the title counts what needs attention, and
-    `seq` is the newest activity line the page was rendered after, which the script starts from."""
+    `seq` is the newest activity line the page was rendered after, which the script starts from.
+    Such a page also has a notice, hidden, where the script says when the page cannot update."""
     data = "" if seq is None else f' data-seq="{seq}"'
+    notice = "" if seq is None else '<p id="notice" hidden></p>\n'
     shown = f"({attention}) {title}" if attention > 0 else title
     error_html = f'<p id="error">{_e(error)}</p>\n' if error is not None else ""
     return (
@@ -123,7 +130,7 @@ def layout(title: str, body: str, attention: int, error: str | None = None, seq:
         "</head>\n"
         "<body>\n"
         '<nav><a href="/">Swarm</a></nav>\n'
-        f"<main{data}>\n"
+        f"{notice}<main{data}>\n"
         f"{error_html}{body}\n"
         "</main>\n"
         "</body>\n"
@@ -150,6 +157,7 @@ def home(projects: list[dict[str, Any]], machines: dict[str, dict[str, Any]], li
                 f'<article id="att-{_e(name)}-{_e(number)}">'
                 f'<h3><a href="{_e(_item_url(name, number))}">{_e(item_ref(name, number))}</a> {_e(i["title"])}</h3>'
                 f'<p class="state">{_e(i["state"])}</p>'
+                f"{_request(i)}"
                 f"{_para(attention['text'] or '')}"
                 f"{_facts(attention['shows'])}"
                 f"{item_commands(name, i, machines[name], '/')}</article>"
@@ -186,19 +194,26 @@ def sign_in() -> str:
     )
 
 
+def _request(i: dict[str, Any]) -> str:
+    """An item's whole request where the operator answers it: its title may be cut short."""
+    return _para(i["request"]) if i["awaiting"] else ""
+
+
 def _row(project: str, i: dict[str, Any]) -> str:
     """What an item shows wherever it is listed: its number, title, state and what is going on."""
     parts = [
         f'<a href="{_e(_item_url(project, i["number"]))}">#{_e(i["number"])}</a>',
         f'<span class="title">{_e(i["title"])}</span>',
         f'<span class="state">{_e(i["state"])}</span>',
-        f'<span class="kind">{_e(i["kind"])}</span>',
-        f'<span class="impact">impact {_e(i["impact"])}</span>',
     ]
+    if i["kind"] is not None:
+        parts.append(f'<span class="kind">{_e(i["kind"])}</span>')
+    if i["impact"] is not None:
+        parts.append(f'<span class="impact">impact {_e(i["impact"])}</span>')
     if i["claimed"]:
         parts.append('<span class="claimed">under way</span>')
     if i["stalled"]:
-        parts.append(f'<span class="stalled">stalled: {_e(i["stalled_reason"] or "")}</span>')
+        parts.append(f'<span class="stalled lines">stalled: {_e(i["stalled_reason"] or "")}</span>')
     parts += [f'<span class="mark">{_e(mark)}</span>' for mark in i["marks"]]
     if i["attention"] is not None:
         parts.append('<span class="attention">needs attention</span>')
@@ -231,7 +246,7 @@ def project_tree(project: dict[str, Any], machine: dict[str, Any]) -> str:
         f"<h2>{_e(name)}</h2>\n{_views(name)}"
         f'<ul id="tree">{listed}</ul>\n'
         f'<details id="finished"><summary>Finished ({len(done)})</summary><ul>{finished}</ul></details>\n'
-        f"{_create_forms(name, machine, _project_url(name))}"
+        f"{_create_forms(project, machine, _project_url(name))}"
     )
 
 
@@ -240,7 +255,7 @@ _TERMINAL_SHOWN = 5
 
 def _card(project: str, i: dict[str, Any], machine: dict[str, Any], next: str) -> str:
     parent = f'<a class="parent" href="{_e(_item_url(project, i["parent_number"]))}">↑ #{_e(i["parent_number"])}</a> ' if i["parent_number"] is not None else ""
-    return f'<article class="card" id="item-{_e(i["number"])}">{parent}{_row(project, i)}{item_commands(project, i, machine, next)}</article>'
+    return f'<article class="card" id="item-{_e(i["number"])}">{parent}{_row(project, i)}{_request(i)}{item_commands(project, i, machine, next)}</article>'
 
 
 def project_board(project: dict[str, Any], machine: dict[str, Any]) -> str:
@@ -260,7 +275,7 @@ def project_board(project: dict[str, Any], machine: dict[str, Any]) -> str:
         sections.append(
             f'<section class="column{empty}" id="col-{_e(state)}"><h3>{_e(state)} ({len(here)})</h3>{cards}</section>'
         )
-    return f'<h2>{_e(name)}</h2>\n{_views(name)}<div id="board">{"".join(sections)}</div>\n{_create_forms(name, machine, next)}'
+    return f'<h2>{_e(name)}</h2>\n{_views(name)}<div id="board">{"".join(sections)}</div>\n{_create_forms(project, machine, next)}'
 
 
 def _links(project: str, numbers: list[int]) -> str:
@@ -270,9 +285,9 @@ def _links(project: str, numbers: list[int]) -> str:
 def _event(e: dict[str, Any]) -> str:
     at = f'<time>{_e(e["at"])}</time> '
     if e["type"] == "transition":
-        return f"<li>{at}{_e(e['from'] or '-')} -&gt; {_e(e['to'])} ({_e(e['detail'])})</li>"
+        return f"<li class=\"lines\">{at}{_e(e['from'] or '-')} -&gt; {_e(e['to'])} ({_e(e['detail'])})</li>"
     if e["type"] != "run":
-        return f"<li>{at}{_e(e['type'])}: {_e(e['detail'])}</li>"
+        return f"<li class=\"lines\">{at}{_e(e['type'])}: {_e(e['detail'])}</li>"
     result = e["result"]
     shown = [("inputs", e["inputs"]), ("result", None if result is None else json.dumps(result, indent=1, ensure_ascii=False)),
              ("error", e["error"]), ("log", e["log"])]
@@ -284,7 +299,7 @@ def item(entry: dict[str, Any], history: dict[str, Any], machine: dict[str, Any]
     """One item: its header, then its facts, findings, children, blockers and history."""
     project = history["item"]["project"]
     findings = "".join(
-        f"<li>{_e(f['field'])}: {_e(f['claim'])} ({_e(f['source'])}) <q>{_e(f['quote'])}</q>"
+        f"<li class=\"lines\">{_e(f['field'])}: {_e(f['claim'])} ({_e(f['source'])}) <q>{_e(f['quote'])}</q>"
         f"{'' if f['kept'] else ' dropped: ' + _e(f['reason'] or '')}</li>"
         for f in history["findings"]
     )

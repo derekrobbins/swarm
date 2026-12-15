@@ -275,8 +275,14 @@ class _Handler(BaseHTTPRequestHandler):
         projects = swarm.status()
         attention = _attention(projects)
         if path == "/":
-            machines = {p["project"]: swarm.machine(p["project"]) for p in projects}
-            self._page(status, "Swarm", pages.home(projects, machines, lines), attention=attention, error=notice,
+            machines: dict[str, dict[str, Any]] = {}
+            for p in projects:
+                try:
+                    machines[p["project"]] = swarm.machine(p["project"])
+                except SwarmError:
+                    continue  # removed since `status` listed it
+            shown = [p for p in projects if p["project"] in machines]
+            self._page(status, "Swarm", pages.home(shown, machines, lines), attention=attention, error=notice,
                        seq=seq)
             return True
         m = re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)

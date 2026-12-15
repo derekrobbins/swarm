@@ -396,6 +396,12 @@ class Swarm:
         return WebServer(self, web.host, web.port, token)
 
 
+def removal_notice(name: str, items: int, folder: str, delete_folder: bool) -> str:
+    """What removing a project deletes, as both operator interfaces say it before they remove it."""
+    return (f"This deletes project {name}, its {items} items and their history,"
+            f" and will {'delete' if delete_folder else 'keep'} its folder {folder}.")
+
+
 def _delete(directory: Path) -> str | None:
     """Delete the directory if it exists, or say why it could not be."""
     try:

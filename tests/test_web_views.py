@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import html
 import re
 import sys
 
 import pytest
 
 from driver import LEAF, WAITS, Driver, poke_machine
+from swarm.app import Swarm
+from swarm.errors import SwarmError
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -146,7 +149,7 @@ def test_poll_reports_what_was_recorded_since_and_how_much_needs_attention(h, we
     first = web.json("/poll")
     assert first == {"seq": 0, "lines": [], "attention": 0}
     h.write_project_machine(poke_machine({"action": "set_facts", "with": {"link": "x"}}))
-    item = h.poke()
+    h.poke()
     second = web.json("/poll?after=0")
     assert second["seq"] >= 1 and any("created in poke: something" in line for line in second["lines"])
     h.run()  # the item stalls
@@ -154,7 +157,64 @@ def test_poll_reports_what_was_recorded_since_and_how_much_needs_attention(h, we
     assert third["attention"] == 1 and any("stalled" in line for line in third["lines"])
     assert web.json(f"/poll?after={third['seq']}")["lines"] == []
     assert len(web.json("/poll?after=soon")["lines"]) == third["seq"]
-    assert item
+
+
+def test_poll_after_a_number_the_server_has_not_reached_answers_the_servers_own(h, web):
+    h.cli("propose", "app", "something")
+    seq = web.json("/poll")["seq"]
+    # A page rendered by an earlier swarm run can be ahead of this one's numbering.
+    assert web.json(f"/poll?after={seq + 50}") == {"seq": seq, "lines": [], "attention": 0}
+
+
+def test_pages_that_update_carry_a_hidden_notice_before_main(h):
+    h.cli("propose", "app", "something")
+    with h.web() as web:
+        for path in ("/", "/p/app", "/p/app?view=board", "/p/app/1"):
+            assert '<p id="notice" hidden></p>\n<main data-seq=' in web.get(path).html
+    with h.web(token="s3cret") as web:
+        assert 'id="notice"' not in web.get("/sign-in").html
+
+
+def test_a_whole_question_is_shown_where_it_is_answered(h, web):
+    text = "Which <b>format</b> should the export use, given that the partners read it by hand " \
+           "& by script?\nSay why."
+    item, q = h.waiting_question(text)
+    shown = f"<pre>{html.escape(text)}</pre>"
+    home = web.get("/")
+    assert shown in home.html and " ".join(text.split()) in home.text(f"att-app-{q}")
+    board = web.get("/p/app?view=board")
+    assert shown in board.html and " ".join(text.split()) in board.text(f"item-{q}")
+    assert "<b>format" not in home.html + board.html
+
+
+def test_an_item_with_no_kind_or_impact_shows_neither(h, web):
+    h.cli("propose", "app", "something")
+    row = web.get("/p/app").text("item-1")
+    assert "None" not in row and "impact" not in row
+
+
+def test_line_breaks_in_a_stall_reason_and_an_event_are_kept(h, web):
+    h.write_project_machine(poke_machine({"action": "set_facts", "with": {"link": "x"}}))
+    item = h.poke()
+    h.run()
+    page = web.get(f"/p/app/{item}")
+    assert '<span class="stalled lines">' in page.html and '<li class="lines">' in page.html
+    assert "white-space: pre-wrap" in web.get("/static/app.css").html.split(".lines")[1].split("}")[0]
+
+
+def test_home_leaves_out_a_project_removed_while_it_was_drawn(h, web, monkeypatch):
+    h.cli("new", "gone")
+    machine = Swarm.machine
+
+    def vanishing(self, project):
+        if project == "gone":
+            raise SwarmError("no project named 'gone'")
+        return machine(self, project)
+
+    with monkeypatch.context() as m:
+        m.setattr(Swarm, "machine", vanishing)
+        page = web.get("/")
+    assert page.status == 200 and page.has("project-app") and not page.has("project-gone")
 
 
 def test_the_home_page_carries_the_activity_feed_as_typed(h, web):

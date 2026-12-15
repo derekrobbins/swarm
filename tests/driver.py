@@ -183,9 +183,9 @@ class Driver:
         out = self.cli("research", project, text)
         return int(out.split("#")[1].split()[0])
 
-    def waiting_question(self) -> tuple[int, int]:
+    def waiting_question(self, text: str = "Which <b>format</b>?") -> tuple[int, int]:
         """A top-level item and its question, which waits for the operator."""
-        self.script.write({**LEAF, "grill-arch": [{"result": {"questions": [question("Which <b>format</b>?", ["plain text", "json"])]}},
+        self.script.write({**LEAF, "grill-arch": [{"result": {"questions": [question(text, ["plain text", "json"])]}},
                                                   {"result": {"questions": []}}]})
         self.script.add("consequential", {"result": {"consequential": True, "consequential_reason": "because"}})
         item = self.propose()

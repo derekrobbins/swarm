@@ -46,6 +46,13 @@ nav {
   padding-left: 0.5rem;
 }
 
+#notice {
+  border-left: 0.25rem solid var(--attention);
+  color: var(--attention);
+  font-weight: 600;
+  padding-left: 0.5rem;
+}
+
 .attention,
 #attention article {
   border-left: 0.25rem solid var(--attention);
@@ -72,6 +79,10 @@ span.attention {
 
 .stalled {
   color: var(--error);
+}
+
+.lines {
+  white-space: pre-wrap;
 }
 
 pre {
