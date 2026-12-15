@@ -1,24 +1,13 @@
-# Swarm's included state machine: the kinds an item may be, the facts recorded on items, the
-# commands the operator uses on them and the states items rest in. The central configuration
-# names this file with `state_machine:`; `swarm init` copies it beside config.yaml, and the
-# copy is yours to edit. A setting left out of it is an error, not a value Swarm supplies.
-# A project's .swarm/machine.yaml changes it for that project: mappings merge, so it merges
-# state by state, and lists are replaced whole.
-#
-# Nothing below is built into Swarm's code: the states, their order, the kinds and the
-# commands' entry states are all ordinary configuration that can be changed or replaced.
-# Each construct is explained where it is first used.
+# Swarm's state machine: how items flow. Nothing here is built into Swarm; change any of
+# it. A project's .swarm/machine.yaml overrides it state by state. Each construct is
+# explained where it is first used.
 
 # What a `kind` fact may hold.
 kinds: [feature, bug, research_question, constraint, preference, project, question]
 
-# Every fact, defined once: its type and the description workers are given. A step names
-# the facts its worker reads and writes; Swarm builds the result schema from these
-# definitions. Types: text, text_list, boolean, integer, data (any JSON object), files, option (one of the list
-# in `choices`), one_of (one of the strings in `values`), pieces (each a title and a description
-# with the facts named in `carries`), kind, impact and title (the item's own), findings (kept only
-# if their quotes check), and questions and children, which create child items as `creates` says.
-# Any fact may have a `mark`, shown in `swarm status` while the fact is not empty.
+# Every fact, defined once with its type and the description workers see. A worker's result
+# schema is built from the facts its step writes. README.md lists the types. `mark` is shown
+# in `swarm status` while the fact is not empty.
 facts:
   kind: {type: kind, description: "What the item is."}
   impact: {type: impact, description: "How much it matters, from 1 (barely) to 5 (critical)."}
@@ -27,9 +16,8 @@ facts:
   questions:
     type: questions
     description: "Decisions that must be made before work can continue. Empty if none."
-    # `creates` makes each value a child item, in `state`, of `kind`. Each question becomes a
-    # child item that resolution (below) settles; `parts` records each part of the question
-    # as a fact of the child.
+    # Each question becomes a child item in `state`, settled by resolution (below); `parts`
+    # stores each part of the question as a fact on it.
     creates:
       state: judge
       kind: question
@@ -49,8 +37,7 @@ facts:
   research:
     type: children
     description: "The item's research items."
-    # Research items are one level deep, so they do not count toward the depth limit:
-    # `depth_limited: false` (children count toward it unless they say so).
+    # Research is one level deep, so it does not count toward limits.depth_limit.
     creates: {state: queued, kind: research_question, depth_limited: false}
   drafts: {type: files, description: "Complete contents of each new or changed steering document. Empty if none are deserved."}
   spec: {type: text, description: "What must be built and how it will be checked."}
@@ -61,10 +48,8 @@ facts:
     description: "The pieces, in an order that respects their blockers."
     creates:
       state: queued
-      # Drafted steering documents reach the repository as a first child that blocks
-      # the others, so later work builds on the recorded decisions. `files_first` names the
-      # files fact it takes (moving it from this item to the child), the child's title, the
-      # state it enters and the facts it is given.
+      # Drafted steering documents land first, as a child that blocks the others.
+      # `files_first` moves the `fact`'s files to that child, with its title, state and facts.
       files_first:
         fact: drafts
         title: Record the drafted steering documents
@@ -99,8 +84,8 @@ facts:
   matched: {type: option, choices: options, description: "The option the answer amounts to."}
   answer: {type: text, description: "The settled answer."}
 
-# Commands the operator runs on the state machine: `create` an item in a state, `set` a
-# fact on an item waiting in one of `states` (and wake it), or `move` an item to a state.
+# The operator's commands: each `create`s an item, `set`s a fact on a waiting item, or
+# `move`s an item.
 commands:
   propose:
     help: propose an item in plain language
@@ -125,37 +110,18 @@ commands:
     help: reject an item and its unfinished children
     move: {state: rejected, facts: {rejected: true}, descendants: true}
 
-# The default state machine. A state is a queue named for the work an item waits for.
-#
-#   steps     the work, run in order when the item is picked up. A step runs a skill
-#             (`skill: name`, with the facts it `reads` and `writes`) or one of Swarm's
-#             own actions (`action: name`, configured with `with:`), and may have
-#             `requires:` checked just before it (skipped if they fail). A state's `skill:` or
-#             `action:` is shorthand for one step.
-#   next      the states the item may go to afterwards, in order; it moves to the first
-#             whose requirements pass. `origin` means the state it came from into a
-#             state that `records_origin`.
-#   requires  the checks an item must pass to enter the state.
-#   attention what the operator is to do, for an item that rests in a state where it waits on
-#             something done outside Swarm: `attention: {text: ..., shows: [fact, ...]}`.
-#             `shows` lists facts to display with it. Only a state with work may have it.
-#
-# A state with no steps is terminal. A requirement is a named check, `{not: check}`, or
-# `{any: [[checks], [checks]]}`, which passes when every check of one group passes.
-#
-# A step that runs a skill may also choose how its worker runs:
-#
-#   models    the models it may run on, in order of preference: `models: [large, small]`
-#             starts the worker on the first whose servers have a free slot. One name may
-#             be written alone. Without it, the skill's `skills:` setting, then
-#             default_model, choose (both in config.yaml), and without those any
-#             declared model.
-#   thinking  the thinking level its model runs with, over the model's own.
-#   options   what the harness lets a step choose for its worker's run, as the harness's
-#             manifest declares. Pi's is `agent`, the persona the worker runs as (see
-#             `profiles:` in config.yaml); without one the worker has only the skill's
-#             instructions. The harness checks each named agent when a project is checked,
-#             before any worker runs.
+# States. A state is a queue named for the work an item waits for.
+#   steps     the work, in order: a `skill` (with the facts it `reads` and `writes`) or an
+#             `action` (set up with `with:`). A step's `requires` skips it when they fail.
+#             A state's own `skill:` or `action:` is shorthand for one step.
+#   next      where the item may go next; it takes the first whose requirements pass.
+#   requires  what an item must pass to enter. A check, `{not: check}`, or
+#             `{any: [[checks], [checks]]}` (one whole group passes).
+#   attention marks an item waiting on the operator: `{text: ..., shows: [facts]}`.
+# A state with no steps is terminal. A skill step may also set:
+#   models    models to run on, most preferred first (default: see config.yaml).
+#   thinking  the model's thinking level.
+#   options   what the harness allows; Pi's is `agent`, the persona the worker runs as.
 states:
   classify:
     skill: classify
@@ -164,9 +130,8 @@ states:
     next: [expand]
     requires: [no_kind]
 
-  # Expansion describes the item from evidence alone and requests research for whatever is
-  # missing. It runs again after each research round, until it requests nothing more or the
-  # item has had 5 rounds; then what is still requested is recorded as unresearched.
+  # Describes the item from evidence alone and requests research for what is missing. It
+  # repeats after each research round, up to 5; what is still missing is then recorded.
   expand:
     steps:
       - skill: expand
@@ -174,10 +139,8 @@ states:
         writes: [description, research_requests]
       - action: set_facts
         with: {unresearched: null}
-        # The research round limit: `visits_below` passes while the item has entered
-        # researching fewer than `count` times. researching's own visit_limit must stay
-        # above this count. `&rounds_left` is a YAML anchor: it names this requirement so
-        # `*rounds_left` repeats it below, and the limit is written once.
+        # The round limit, written once: `&rounds_left` is a YAML anchor that `*rounds_left`
+        # repeats below. researching's visit_limit must stay above `count`.
         requires: [&rounds_left {visits_below: {state: researching, count: 5}}]
       - action: set_facts
         with: {unresearched: {fact: research_requests}}
@@ -194,14 +157,13 @@ states:
       - {not: {fact_true: rejected}}
       # The research it requested must be finished.
       - {children_in: {via: research, states: [done, rejected]}}
-      # A sibling it builds on must be done; a constraint it was sent back for must be
-      # finished either way, since a rejected constraint no longer applies.
+      # Siblings it builds on must be done; a constraint it was sent back for, finished.
       - {blockers_in: {via: children, states: [done]}}
       - {blockers_in: {via: inflight_plan_conflicts, states: [done, rejected]}}
       - {blockers_in: {via: inflight_code_conflicts, states: [done, rejected]}}
       - &answered {children_in: {via: questions, states: [answered]}}
 
-  # Waits while one round of research items is carried out, one per research request.
+  # One round of research: an item per request.
   researching:
     steps:
       - action: create_children
@@ -214,7 +176,7 @@ states:
     next: [expand]
     requires: [{fact_not_empty: research_requests}, *rounds_left, {kind_not: question}, {not: {fact_true: rejected}}]
 
-  # A research item establishes one research request's facts from its one source.
+  # A research item answers one request from its source.
   research-code:
     skill: research-code
     reads: &research_reads [request, questions.answer, parent.request, parent.description]
@@ -231,8 +193,7 @@ states:
     next: [questions, done]
     requires: [{fact_is: [source, web]}, {not: {fact_true: rejected}}, *answered]
 
-  # A constraint or preference is checked against the main branch's code and against
-  # in-flight work before anything else is decided about it.
+  # A constraint or preference is first checked against main and in-flight work.
   conflicts:
     skill: find-conflicts
     reads: [request, kind, description, research.findings, in_flight.title, in_flight.state, in_flight.description, in_flight.spec, in_flight.change]
@@ -240,7 +201,7 @@ states:
     next: [ask-rework, send-back, grill-arch]
     requires: [{kind_is: [constraint, preference]}, top_level, {has_fact: description}, {not: {completed: conflicts}}]
 
-  # Written code conflicts: the operator decides whether it is reworked (`swarm rework`).
+  # Written code conflicts: the operator decides with `swarm rework`.
   ask-rework:
     action: wait
     next: [send-back, grill-arch]
@@ -248,8 +209,8 @@ states:
       - any: [[{fact_not_empty: main_code_conflicts}], [{fact_not_empty: inflight_code_conflicts}]]
       - {no_fact: rework_existing}
 
-  # In-flight work that would not follow it waits for it, then is refined again. Work
-  # still to be written always does; written code only if the operator chose rework.
+  # Conflicting in-flight work waits for it, then is refined again; written code only if
+  # the operator chose rework.
   send-back:
     steps:
       - action: send_back
@@ -262,8 +223,7 @@ states:
       - any: [[{fact_not_empty: inflight_plan_conflicts}], [{fact_not_empty: inflight_code_conflicts}, {fact_true: rework_existing}]]
       - &decided {any: [[{fact_empty: main_code_conflicts}, {fact_empty: inflight_code_conflicts}], [{has_fact: rework_existing}]]}
 
-  # The architect and the reviewer are agents (see `profiles:` in config.yaml): read-only
-  # personas that may send a scout through the codebase.
+  # The architect and reviewer agents are read-only and may send out a scout.
   grill-arch:
     skill: grill-arch
     reads: [request, kind, description, research.findings, unresearched, questions.answer, parent.description]
@@ -280,9 +240,8 @@ states:
     next: [questions, record]
     requires: [{completed: grill-arch}, *answered]
 
-  # Waits while the item's questions are being settled, then goes back to where they
-  # were raised: `records_origin` keeps the state it came from as its origin, and `next:
-  # [origin]` returns it there.
+  # Waits for the item's questions, then returns where they were raised (`records_origin`
+  # with `next: [origin]`).
   questions:
     action: wait
     records_origin: true
@@ -302,25 +261,21 @@ states:
         reads: [request, kind, description, research.findings, unresearched, questions.answer, rework_existing, main_code_conflicts, children.title, children.state, parent.spec, ancestors.description]
         writes: [spec, small_enough, size_reason]
         options: {agent: architect}
-      # Reworking a constraint's conflicts on the main branch: one child per conflict,
-      # after the child that records the constraint.
-      # Code that does not follow a rule now in force is wrong: each piece is a bug.
+      # Reworking a constraint's conflicts on main: one bug child per conflict.
       - action: create_children
         with: {from: main_code_conflicts, via: children, kind: bug}
         requires: [{fact_true: rework_existing}, {fact_not_empty: main_code_conflicts}, {no_children: children}]
-      # An item that already has children (it was sent back) adds only what is missing.
+      # An item sent back adds only the children it is missing.
       - skill: decompose
         reads: [request, description, spec, size_reason, questions.answer, children.title, children.state, children.spec]
         writes: [children]
         options: {agent: architect}
         requires: [{fact_false: small_enough}, {any: [[{not: {fact_true: rework_existing}}], [{fact_empty: main_code_conflicts}]]}]
     next: [code, children]
-    # A constraint or preference is recorded in a steering document, drafted first.
+    # A top-level constraint or preference needs a drafted steering document.
     requires: [{completed: record}, *answered, {any: [[{kind_not: [constraint, preference]}], [has_parent], [{fact_not_empty: drafts}]]}]
 
-  # Waits until its blockers are finished, then is refined from expansion: a child after
-  # decomposition, or in-flight work sent back for a constraint. A research item goes
-  # straight to the research for its source.
+  # Waits for its blockers, then goes to expansion, or a research item to its research.
   queued:
     action: wait
     next: [research-code, research-web, expand]
@@ -337,15 +292,12 @@ states:
         reads: [title, spec, questions.answer, verification, review_notes, merge_conflict, parent.spec]
         writes: [summary]
         options: {agent: coder}
-        # To run it on a choice of models, most preferred first, with more thinking:
-        #   models: [large, small]
-        #   thinking: high
+        # e.g. models: [large, small] and thinking: high
       - action: record_change
         with: {fact: change}
       - action: verify
         with: {fact: verification}
-    # The files these facts hold are written into the branch's working copy before the
-    # worker starts: here, the steering documents a record step drafted.
+    # Written into the working copy before the worker starts: the drafted documents.
     write_files: [drafts]
     next: [review, code]
     requires: [{has_fact: spec}, {fact_true: small_enough}, {no_children: children}, {not: {fact_true: rejected}}]
@@ -359,8 +311,7 @@ states:
     requires: [{fact_true: verification.passed}]
 
   merge:
-    # The item waits here for something the operator does outside Swarm; `swarm status`
-    # and the web UI mark it as needing the operator, and show these facts.
+    # Marked as needing the operator in `swarm status` and the web UI.
     attention:
       text: merge the integration branch into main
       shows: [pull_request]
@@ -368,11 +319,11 @@ states:
       - action: merge_branch
         with: {merged: merged, conflicts: merge_conflict}
         requires: [{no_children: children}, {not: {fact_true: merged}}]
-      # After a conflict, implementation starts again from a fresh branch.
+      # After a conflict, code again from a fresh branch.
       - action: set_facts
         with: {verification: null}
         requires: [{fact_not_empty: merge_conflict}]
-      # A top-level item waits here for the operator to merge it into main.
+      # A top-level item waits for the operator to merge it into main.
       - action: publish
         with: {pull_request: pull_request}
         requires: [top_level, {fact_empty: merge_conflict}]
@@ -388,7 +339,7 @@ states:
   done:
     requires:
       - any:
-          # A research question's answer is its description; a research item's, its findings.
+          # A research question is answered by its description; a research item, its findings.
           - [{kind_is: research_question}, {any: [[{completed: expand}, {has_fact: description}], [{completed: research-code}], [{completed: research-web}]]}, *answered]
           - [{fact_true: merged}, has_parent]
           - [{fact_true: merged_to_main}]
@@ -397,9 +348,8 @@ states:
   rejected:
     requires: [{fact_true: rejected}]
 
-  # Resolution: each question is an item. Only questions that are not consequential, and
-  # whose blind answer amounts to the recommendation, settle without the operator. For
-  # more blind answers, add more blind-answer and match states, each with its own facts.
+  # Resolution: a question settles without the operator only if it is not consequential
+  # and a blind answer matches the recommendation.
   judge:
     skill: consequential
     reads: [request, options, recommended, tradeoffs, parent.description]
@@ -407,7 +357,7 @@ states:
     next: [blind-answer, ask-operator]
     requires: [{kind_is: question}]
 
-  # The blind worker is shown the question, never its options or recommendation.
+  # Shown the question, not its options or recommendation.
   blind-answer:
     skill: blind-answer
     reads: [request, parent.request, parent.description, parent.questions.answer]
@@ -415,7 +365,7 @@ states:
     next: [match]
     requires: [{fact_false: consequential}]
 
-  # The matcher is shown the options, never the recommendation.
+  # Shown the options, not the recommendation.
   match:
     skill: match-answer
     reads: [request, options, blind_answer]

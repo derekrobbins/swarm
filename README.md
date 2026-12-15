@@ -1,120 +1,116 @@
 # Swarm
 
-Swarm manages multiple agentic workers through a software development workflow in which
-requests are expanded, then decomposed until each piece of work is small, well scoped and
-well defined. It is built for local models on your own hardware: every worker does one
-narrow job, every result is validated against a schema, every research finding is checked
-against its source, and nothing reaches your main branch without you.
+Swarm runs agentic workers through a software workflow: requests are expanded, then
+decomposed until each piece is small and well defined. It is built for local models: each
+worker does one narrow job, each result is validated against a schema, each research finding
+is checked against its source, and nothing reaches your main branch without you.
 
-The vocabulary is defined in [GLOSSARY.md](GLOSSARY.md); the decisions that are hard to
-reverse are in [docs/adr/](docs/adr/).
+Terms are defined in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse decisions are in
+[docs/adr/](docs/adr/).
 
 ## Prerequisites
 
-Swarm itself needs Python 3.13 or newer and [uv](https://docs.astral.sh/uv/). The default
-configuration also needs the software its modules drive, installed on the machine that runs
-`swarm run`:
+- Python 3.13+ and [uv](https://docs.astral.sh/uv/).
+- **git**.
+- **Pi** for workers, which needs **Node.js 22.19+**: install Node, then
+  `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`. Check with `pi --version`.
+- **A model server** with an OpenAI-compatible API and native tool calling.
+- **SearXNG** for web search, with JSON output on (`search: {formats: [html, json]}`).
+- **bubblewrap** (`bwrap`), Linux only, to confine workers. See [Linux sandbox](#linux-sandbox).
+- Optional: a GitHub token (environment variable or `gh` login) for the GitHub module.
 
-- **git**, for Version Control.
-- **Pi**, for harness workers, which in turn needs **Node.js 22.19 or newer**. Install Node
-  first, then Pi as [its own instructions](https://github.com/earendil-works/pi) say, for
-  example `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`. Check with
-  `node --version` and `pi --version`.
-- **A model server** that speaks the OpenAI API and supports native tool calling, which Pi
-  relies on.
-- **SearXNG**, for web search, with JSON output enabled (`search: {formats: [html, json]}`
-  in its settings; it is off by default).
-- **bubblewrap** (`bwrap`), on Linux only, to confine harness workers.
-- For the optional GitHub module, a token from an environment variable or the `gh` login.
-
-On Linux the sandbox hides your home directory from harness workers, and Node and Pi are
-usually installed under it. See [Programs under your home directory](#programs-under-your-home-directory)
-before the first run.
-
-Any of these can be swapped for another module of the same module type; see
-[Modules](#modules).
+Each of these is a module and can be swapped for another; see [Modules](#modules).
 
 ## Install
 
-Swarm comes as two distributions: `swarm`, the engine, and `swarm-defaults`, the default set,
-which holds the included configuration and the modules it names and ships the `swarm`
-command. From the top of this checkout, install the default set; it brings the engine with it:
+From the top of this checkout, and again after every pull:
 
 ```sh
 ./install.sh
 ```
 
-Run it again after each pull. It runs `uv tool install --reinstall ./defaults`: uv copies the
-code into its own environment, and the version number does not change between commits, so
-a plain `uv tool install` after a pull keeps the old code. A `swarm run` that is already
-running keeps the code it started with, and the script names any it finds so you can
-restart them.
+It runs `uv tool install --reinstall ./defaults`. A plain `uv tool install` after a pull keeps
+the old code, because the version number does not change between commits. Restart any
+`swarm run` afterwards; the script lists the ones still running.
 
-The first command to run is `swarm init`. It copies the included configuration into the
-central configuration directory and opens it in your editor (`$VISUAL`, else `$EDITOR`, else
-the platform's way of opening a file); every other command but `swarm module-test` refuses
-to run until it exists. It copies `config.yaml`, the state machine it names in
-`machine.yaml`, the skills in `skills/` and the harness's agents in `modules/pi/agents/`. Modules are not copied: the configuration names them as
-`package:swarm_defaults/modules`, and upgrading `swarm-defaults` upgrades them in place.
+Then copy the included configuration and open it in your editor:
 
-The copy is yours, and nothing upstream changes it. Its first line records which version of
-`swarm-defaults` it came from; `swarm init --diff` shows, file by file, what the installed
-version would change in it, without changing anything. `swarm init --force` copies the
-included files again over the ones already there and leaves any file of your own, such as
-an extra skill or agent, alone. Each file it replaces whose content differs from the new
-copy, such as a `config.yaml` or `machine.yaml` you edited or one the new version changes,
-it first keeps beside the copy as `<name>.bak`, over any older `.bak` of that file: move a
-`.bak` you want to keep before running it again.
-When `config.yaml` already exists, `swarm init` only opens it.
+```sh
+swarm init
+```
+
+The copy is yours; nothing upstream changes it. `swarm init --diff` shows what a newer
+version would change in it. `swarm init --force` copies the included files again, keeping
+each one you changed as `<name>.bak`.
 
 ## Configure
 
-Swarm reads one central file: `config.yaml` in the platform's configuration directory
-(`~/.config/swarm/` on Linux, `~/Library/Application Support/swarm/` on macOS), or
-`$SWARM_HOME/config/config.yaml` when `SWARM_HOME` is set, and the state machine file it
-names with `state_machine` (`machine.yaml` beside it). `swarm init` writes both; what you
-will want to change first is how to reach your model servers and which modules to use:
+The central configuration is `config.yaml` in `~/.config/swarm/` (Linux),
+`~/Library/Application Support/swarm/` (macOS) or `$SWARM_HOME/config/`, plus the state
+machine it names, `machine.yaml`. Fill in each place marked `FILL IN`, editing the keys
+already there rather than adding second copies (a repeated key is refused):
 
 ```yaml
-projects_dir: ~/projects
-
 model_servers:
   desk:   {url: http://desk.local:8080/v1, slots: 1}
   laptop: {url: http://localhost:8080/v1, slots: 1, api_key: {env: LAPTOP_KEY}}
-
 models:
   qwen: {id: qwen4-35b-a3b, servers: [desk, laptop], context_window: 32768}
-default_model: qwen
-
-modules:
-  web_search: {module: searxng}
-  code_hosting: {module: github, profile: personal}   # optional
 
 profiles:
+  pi: ...                                       # as copied
+  bubblewrap: {default: {expose: [~/.pi, ~/.nvm]}}   # Linux: see Linux sandbox
   searxng: {default: {url: http://localhost:8888}}
-  github:  {personal: {owner: me, token: {login: gh}}}
 ```
 
-Each model server runs as many workers at once as its `slots`, so adding a server or a slot
-adds capacity. A step may list the models it can run on, in order of preference
-(`models: [qwen, small]`), and its worker starts on the first with a free slot. Secrets are
-named by where they come from, never written in the file: a model server's key with
-`{env: NAME}`, a module's secret with `{env: NAME}` or, where the module supports it, a
-login such as `{login: gh}`.
+- **Models.** A worker runs on its step's `models`, else the skill's `skills:` setting, else
+  `default_model`, else any declared model, whichever has a free server slot first.
+- **Capacity.** Each server runs `slots` workers at once.
+- **Secrets** are named by where they come from, never written: `{env: NAME}`, or a login such
+  as `{login: gh}` where a module supports it.
+- **Workers see no credentials.** They get only `PATH`, `HOME`, the locale and the temporary
+  directory; name others with `worker_environment: [NODE_OPTIONS]`.
 
-Workers and the verification command never see your credentials: they start with only
-`PATH`, `HOME`, the locale and the temporary directory from your environment. Name any other
-variables they need with `worker_environment: [NODE_OPTIONS]`. On Linux, the default
-configuration runs harness workers inside bubblewrap; if a Sandbox is configured but missing,
-`swarm run` refuses to start.
-
-Each project has `.swarm/config.yaml`, which overrides the central file key by key, and may
-have `.swarm/machine.yaml`, which changes the state machine for that project state by state.
-At the least, set the command that proves a change works:
+Each project's `.swarm/config.yaml` overrides the central file key by key, and its
+`.swarm/machine.yaml` overrides the state machine state by state. Set at least the command
+that proves a change works:
 
 ```yaml
 verification: uv run pytest
 ```
+
+`swarm run` checks the configuration before it starts and refuses, saying what to fix,
+rather than letting an item stall.
+
+## Linux sandbox
+
+On Linux, workers run inside bubblewrap with your home directory replaced by an empty one,
+so they cannot read your files. Programs installed under your home vanish with it, and Pi and
+Node (through nvm) usually are. Two things must hold:
+
+1. **The sandbox shows their directories.** Find them, then list the top folder of each
+   under `expose` (read-only):
+
+   ```sh
+   readlink -f "$(which pi)" "$(which node)"
+   # /home/you/.pi/agent/bin/pi                      -> expose ~/.pi
+   # /home/you/.nvm/versions/node/v26.15.0/bin/node  -> expose ~/.nvm
+   ```
+
+2. **`swarm run` has them on its `PATH`.** Workers inherit the `PATH` of the process that
+   runs `swarm run`. nvm only sets it in interactive shells, so for a service set `PATH` in
+   its definition. Check with `which pi node && swarm run`.
+
+`swarm run` runs `pi --version` in the sandbox before it starts. If that fails it refuses,
+naming what is missing or hidden:
+
+```text
+swarm: project 'app': the harness does not start the way a worker's will: `pi --version` failed:
+bwrap: execvp pi: No such file or directory; /home/you/.pi/agent/bin/pi is under your home
+directory, which the sandbox hides from workers: add ~/.pi to `expose` in the bubblewrap profile
+```
+
+Fix it, restart `swarm run`, and `swarm retry <item>` anything that stalled before.
 
 ## Use
 
@@ -122,145 +118,80 @@ verification: uv run pytest
 swarm new myapp                        # create and register a project
 swarm propose myapp "add a dark mode"  # propose work in plain language
 swarm research myapp "which charting library suits us?"
-swarm run                              # start the orchestrator (foreground)
-swarm status                           # items, claims, stalls and what waits for you
-swarm answer myapp#12 --option 2       # answer question item 12 of myapp, or: --text "my own answer"
-swarm history myapp#7                  # why an item went where it did
+swarm run                              # run the orchestrator (foreground)
+swarm status                           # items, stalls and what waits for you (! needs you)
+swarm answer myapp#12 --option 2       # or --text "my own answer"
+swarm history myapp#7                  # why an item went where it did, with worker logs
 swarm retry myapp#7 | swarm reject myapp#7 | swarm impact myapp#7 5
-swarm remove myapp                     # unregister a project; add --delete-folder to delete its folder too
+swarm remove myapp                     # unregister; --delete-folder deletes the folder too
 ```
 
-`swarm status` marks an item that waits on something you do outside Swarm, such as merging a branch, with `! needs you`.
-
-Each project numbers its own items from 1, and you name an item by its project and its
-item number, as `myapp#7`. Inside a project's folder the number alone will do:
-`swarm history 7`.
-
-`swarm remove` deletes the project's items, their history, working copies and worker run
-files, after you type the project's name (or pass `--yes`). It keeps the project's folder
-unless you pass `--delete-folder`, and it leaves a repository published to code hosting and
-any mirrored issues as they are. It refuses while a worker is on one of the project's items.
-
-`swarm run` prints what Swarm does as it happens: each worker run starting and ending, each
-move of an item from one state to another, each stall with its reason, and what you do from
-another terminal (`retry`, `answer`, `impact`). `swarm history <item>` shows the same for one
-item afterwards, with each worker's full log.
+Items are numbered per project (`myapp#7`); inside a project's folder the number alone
+works. `swarm run` prints what happens as it happens:
 
 ```text
 14:02:07  myapp #1  classify started on desk with qwen (pi, attempt 1)
 14:02:09  myapp #1  classify ok after 2.1s
 14:02:09  myapp #1  classify -> expand (after classify)
-14:02:31  myapp #1  expand -> researching (after expand)
-14:02:51  myapp #2  research-web failed after 18s: Pi exited with code 1: ...
 14:03:40  myapp #2  stalled: research-web failed 3 times; last error: Pi exited with code 1: ...
 14:05:12  myapp #2  retry: cleared by the operator
 ```
 
-When a top-level item is finished, Swarm opens one pull request for its integration branch
-(or, without Code Hosting, leaves the branch `swarm/<item number>` for you to merge). Once you
-merge it, Swarm marks the item done.
+When a top-level item is finished, Swarm opens a pull request for its integration branch
+(without Code Hosting, it leaves branch `swarm/<number>`). Once you merge it, the item is done.
 
-### The web UI
+### Web UI
 
-Swarm can also show you what it is doing in a browser. It is off until the central
-`config.yaml` has a `web` key: `web: null` leaves it off, and `web: {host: 127.0.0.1, port: 8377}`
-makes `swarm run` serve it, print `Web UI: http://127.0.0.1:8377/` before it says it is running,
-and stop serving it when `swarm run` stops.
+Off until `config.yaml` has a `web` key:
 
 ```yaml
-web: {host: 127.0.0.1, port: 8377}                                       # this computer only
-web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}          # reachable from elsewhere
+web: null                                                          # off
+web: {host: 127.0.0.1, port: 8377}                                 # this computer only
+web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}    # reachable from elsewhere
 ```
 
-- **Home** puts what needs attention first, each item with the question or the fact you are
-  to act on and the buttons to answer it, then every project with how many of its items are
-  under way, resting and finished, and the activity feed `swarm run` prints.
-- **A project** is a tree of its items under their parents, with the finished ones folded
-  away, or, with `?view=board`, a board with a column for each state.
-- **An item** shows its request, facts, findings, children, blockers and its history, with
-  each worker run's inputs, result and log.
-- Every command the command line has is there too: create items, answer, move, retry, set an
-  impact, create and remove projects. Answering takes your own words, with line breaks.
+`swarm run` then serves it and prints its address. It shows what needs you first, each
+project as a tree or a board (`?view=board`), and each item's facts and worker runs, and it
+can do everything the command line can. Pages update within seconds.
 
-The pages update within a couple of seconds of anything being recorded, including what you
-do from another terminal, and the tab's title shows how many things need your attention. A page
-with an answer you have started typing and not sent waits until you send or clear it, and then
-updates.
-
-Anyone who reaches the web UI acts as you. A host that is not the loopback address needs a
-token, `token: {env: NAME}`, which names the environment variable it comes from (never the
-token itself) and which you type on a sign-in page, once per start of `swarm run` and per
-browser session. Make it long and random, such as the output of
-`python -c "import secrets; print(secrets.token_urlsafe(32))"`.
-
-The UI answers only requests that name it as you reached it. A loopback or named host is
-reached at exactly its own host and port, such as `http://127.0.0.1:8377/`. Swarm serves plain
-HTTP, so on a network that is not yours put it behind something that adds TLS: bind a wildcard
-host (`0.0.0.0` or `::`) with a token, and put a proxy in front that passes the `Host` header
-through.
+Anyone who reaches it acts as you. A non-loopback host needs a long random token
+(`python -c "import secrets; print(secrets.token_urlsafe(32))"`). It serves plain HTTP: on a
+network that is not yours, put it behind a TLS proxy that passes the `Host` header through.
 
 ## The workflow is configuration
 
-`swarm init` copies the default state machine, from
-[defaults/src/swarm_defaults/config/machine.yaml](defaults/src/swarm_defaults/config/machine.yaml)
-in the default set, into your central configuration directory beside the
-[configuration](defaults/src/swarm_defaults/config/config.yaml) that names it, and your copy
-is what runs (ADR 0015). Nothing in Swarm's code knows its states, skills, facts, commands,
-agents or modules. The two included files are written as a worked example: each construct
-is explained where it is first used, in the file that holds it, and the [Configuration reference](#configuration-reference)
-lists them all.
+Nothing in Swarm's code knows a state, skill, fact, command, agent or module. The included
+[config.yaml](defaults/src/swarm_defaults/config/config.yaml) and
+[machine.yaml](defaults/src/swarm_defaults/config/machine.yaml) are a worked example, with
+each construct explained where it is first used; the
+[Configuration reference](#configuration-reference) lists them all.
 
-- **States** list their work: skills, each with the facts its worker `reads` and `writes`,
-  or Swarm's own generic actions, such as `wait`, `verify` and `merge_branch`. They also
-  list the states they may lead to, and their requirements, written from a fixed set of
-  named checks.
-- **Facts** are defined once, with their type and description, in the `facts:` table; a
-  worker's result schema is built from the facts its step writes.
-- **Questions are items.** Resolution (judge, blind answer, match, agree or ask you) is
-  ordinary states over them.
-- **Research is items too.** Expansion describes an item only from the request, findings
-  and settled answers, and makes a research request for anything else, even what a model
-  thinks it knows. Each request becomes a research item that one worker carries out from
-  the codebase or from the web. The item is expanded again after each round, for up to 5
-  rounds; research still outstanding after that is recorded on it and marked
-  `research limited` in `swarm status` (ADR 0011).
-- **Commands** such as `propose`, `research`, `answer`, `rework` and `reject` are
-  configuration too: each creates an item, sets a fact on an item waiting for you, or
-  moves an item.
-- **Constraints and preferences** are checked against the main branch's code and against
-  in-flight work. If written code conflicts, you choose with `swarm rework <item> yes|no`
-  whether it is reworked. In-flight work that would not follow the constraint waits for
-  it to be merged, then is refined again (ADR 0010).
+- **States** list their work (skills, or actions such as `verify` and `merge_branch`), the
+  states they may lead to, and requirements built from named checks.
+- **Facts** are defined once, with a type; a worker's result schema is built from the facts
+  its step writes.
+- **Questions and research are items.** Expansion uses only the request, findings and
+  settled answers, and requests research for anything else, for up to 5 rounds (ADR 0011).
+- **Commands** such as `propose`, `answer` and `reject` create an item, set a fact on one, or
+  move one.
+- **Constraints and preferences** are checked against main and in-flight work; conflicting
+  in-flight work waits for them (ADR 0010).
 
-Override one state in a project, or replace the whole machine.
+A project can override one state, or the central machine can be replaced whole.
 
 ### Skills
 
-A skill is a Markdown file holding the instructions for one kind of job and how its worker
-runs: the tools it needs (`read_files`, `edit_files`, `run_commands`, `search_web`, or a
-tool a module supplies, named without reference to any harness), its time limit and its
-working copy. A skill never chooses its model. Skills are found in the directories
-`skill_sources` lists, and nowhere else. In the included configuration those are the
-central `skills/` directory, then a project's `.swarm/skills/`; a later file of the same
-name replaces an earlier one:
+A skill is a Markdown file: front matter with its tools (`read_files`, `edit_files`,
+`run_commands`, `search_web`, or a module's), `time_limit` and `working_copy`, then the
+instructions. A skill never chooses its model. Skills come from the `skill_sources`
+directories, by default `{config_dir}/skills` then `{project}/.swarm/skills`; a later file of
+the same name wins.
 
-```yaml
-skill_sources:
-  - "{config_dir}/skills"
-  - "{project}/.swarm/skills"
-```
+### Harness and agents
 
-`{config_dir}` is the directory holding the central configuration, `{project}` the
-project's folder, and `package:<package>/<path>` a directory inside an installed package.
-
-### The harness and its agents
-
-Every worker runs through the Harness, Pi in the included configuration (ADR 0013). A
-harness may run a worker as an agent: an execution persona the worker takes on, which may
-dispatch other agents as subagents within its own session (ADR 0014). Agents belong to the
-harness, not to the state machine, so they are written for it. Pi's agents are the
-Markdown files in `modules/pi/agents/` beside your configuration, which `swarm init` copies
-there and the pi profile's `agents` setting names. The included set has five:
+Every worker runs through the Harness, Pi by default (ADR 0013). A step may run its worker as
+an agent, a persona that may dispatch subagents one level deep (ADR 0014). Pi's agents are
+the files in `modules/pi/agents/` beside your configuration:
 
 | Agent | Runs the skills of | Pi tools it keeps | Dispatches |
 | --- | --- | --- | --- |
@@ -268,18 +199,12 @@ there and the pi profile's `agents` setting names. The included set has five:
 | reviewer | `review`, `grill` | read, grep, find, ls | scout |
 | architect | `grill-arch`, `spec`, `decompose` | read, grep, find, ls | scout |
 | researcher | `research-code`, `research-web` | all the skill gives | none |
-| scout | none: it is only a subagent | read, grep, find, ls | none |
+| scout | none: only a subagent | read, grep, find, ls | none |
 
-An agent file's YAML front matter gives a `description`, optionally the Pi `tools` it keeps
-and the `agents` it may dispatch; its body is the persona. Its tools can only narrow its
-skill's tools, never widen them. Subagents are one level deep, run one at a time inside
-the worker's slot and time limit, and only the worker reports. An agent never names a
-model. Add your own agent files beside the included ones; a project cannot add or override
-agents.
+An agent's tools can only narrow its skill's tools. Agents never name a model. Add your own
+beside these; a project cannot.
 
 ### How a step runs its worker
-
-A step that runs a skill may choose how its worker runs:
 
 ```yaml
 code:
@@ -287,159 +212,56 @@ code:
     - skill: code
       reads: [title, spec]
       writes: [summary]
-      models: [large, small]   # in order of preference
+      models: [large, small]   # first with a free slot
       thinking: high
       options: {agent: coder}
 ```
 
-`models` names configured models in order of preference, and the worker starts on the
-first whose model servers have a free slot; when all are busy it waits for the first slot
-freed on any of them. Without `models`, the skill's entry under `skills:` chooses, then
-`default_model`, and without those the worker runs on any declared model, in the order the
-models are declared. Swarm refuses to start while a state runs a skill and no model is
-declared. `thinking` sets the model's thinking level over its own. `options` are
-what the configured harness's manifest declares a step may choose: Pi's is `agent`, and
-without one the worker has only the skill's instructions. Swarm checks the options against
-the manifest, and the harness checks them (Pi: that each named agent and its subagents
-exist and are well formed) when a project is checked, before any worker runs. Options are
-given to the harness as written. A project's `.swarm/machine.yaml` unsets an option the
-central state machine gives a state with `null` (`options: {agent: null}`), or all of them
-with `options: null`.
+`options` are what the harness's manifest declares (Pi: `agent`), checked before any worker
+runs. A project unsets one with `null` (`options: {agent: null}`).
 
-### The copy is the whole configuration
+### Rules of the configuration
 
-The central configuration is the whole configuration: nothing lies under it, and a setting
-it leaves out is an error (ADR 0012). It is two files: `config.yaml`, and the state machine
-it names with `state_machine` (ADR 0015). Each key belongs to exactly one of them, and one
-that is in the wrong file is refused, as is a key written twice in one mapping of any
-configuration file, which YAML would otherwise settle by keeping the last. Until it exists, every command except `swarm init`
-and `swarm module-test` refuses to run. A configuration file may also say what differs on
-one platform, under `platforms: {linux: {...}}`; within one file a platform's block wins
-over the same file's top-level settings, so change a setting it sets there. A project's
-`.swarm/config.yaml` still merges over the whole central file, and its `.swarm/machine.yaml`
-over the whole central state machine. A project cannot choose a state machine of its own,
-and its `.swarm/config.yaml` may not hold the state machine's keys.
+- The central configuration is the whole configuration: a missing setting is an error, not a
+  default (ADR 0012).
+- Each key has one home: `config.yaml` or the state machine file (ADR 0015). A key in the
+  wrong file, or written twice in one mapping, is refused.
+- `platforms: {linux: {...}}` overrides settings on one platform, within the same file.
+- A project cannot choose its own state machine, only override the central one.
 
-### Upgrading from an earlier swarm
+### Upgrading an old configuration
 
-An earlier swarm kept its own settings under the central file, so a central file written for
-it lacks most of what is now required, and every command but `swarm init` and
-`swarm module-test` refuses it, naming
-what it lacks. Move the file aside, run `swarm init` to copy the included configuration, then
-re-apply your own settings to the new copy: `model_servers`, `models`, `default_model`, your
-`modules` and `profiles`, and anything else you had changed. (`swarm init --force` does the
-first two steps at once, keeping the old file as `config.yaml.bak`.) A project's own skills
-lose `runs_on`, since every worker now runs through the harness: give a former model skill
-`working_copy: none` and any other `working_copy: base`, and give each a `time_limit`, which
-used to default to 600 seconds and must now be set.
+Commands refuse an outdated `config.yaml` and say what it lacks. The usual fix is
+`swarm init --force` (your file is kept as `config.yaml.bak`), then re-apply your
+`model_servers`, `models`, `modules`, `profiles` and other changes. Specifically:
 
-### Moving the state machine out of config.yaml
-
-A central `config.yaml` written before the state machine had its own file still holds
-`kinds`, `facts`, `commands` and `states`, and every command but `swarm init` and
-`swarm module-test` refuses it with how to move them. Cut those four keys, with their
-comments and any under its `platforms:` blocks, into `machine.yaml` beside `config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
-`swarm init --force` to copy the included pair, then re-apply your changes.)
-
-### Adding `web` to an existing central configuration
-
-`web` is a required central key (ADR 0016), so a central `config.yaml` written before the web UI
-is refused until it has one. Add `web: null` to leave the web UI off, or
-`web: {host: 127.0.0.1, port: 8377}` to have `swarm run` serve it.
+- **No `state_machine` key:** move `kinds`, `facts`, `commands` and `states` into
+  `machine.yaml` and add `state_machine: "{config_dir}/machine.yaml"`.
+- **No `web` key:** add `web: null`.
+- **Project skills with `runs_on`:** remove it; set `working_copy` (`none` or `base`) and a
+  `time_limit`.
 
 ## Modules
 
 Every external dependency is a module behind a module type: Version Control (git), Harness
-(Pi), Web Search (SearXNG), Code Hosting, Issue Tracking and Project Management (GitHub) and
-Sandbox (bubblewrap, Linux). Only Version Control is always required; the rest are required
-when the state machine uses them: a Harness when any step runs a skill, Web Search when a
-skill uses `search_web`, and whatever a step's action needs. A project is refused at startup,
-naming what needs a missing module type.
+(Pi), Web Search (SearXNG), Code Hosting, Issue Tracking and Project Management (GitHub), and
+Sandbox (bubblewrap). Version Control is always required; the others only when the state
+machine uses them.
 
-A module is a directory with a `module.yaml` manifest, which declares the settings a profile
-may give it and the per-run `options` a step may give its workers (see
-[Module manifest keys](#module-manifest-keys)); the default ones in
-[defaults/src/swarm_defaults/modules/](defaults/src/swarm_defaults/modules/) are written the
-same way as yours. Modules are found only in the directories `module_sources` lists in the central
-configuration, so add yours after the default set:
+A module is a directory with a `module.yaml` manifest declaring its settings and per-run
+options. Modules come only from the central `module_sources`; add yours after the default set:
 
 ```yaml
 module_sources: ["package:swarm_defaults/modules", ~/swarm-modules]
 ```
 
-A harness worker's process can count on reading three places, whatever the Sandbox hides: its
-working copy, the run's scratch directory, and the Harness module's own directory (read-only).
-A module that points its worker at a file keeps it in one of them.
-
-Check a module with `swarm module-test`, which needs no configuration:
-
-```sh
-swarm module-test path/to/module   # its own tests plus the contract suite for each type it provides
-```
-
-## Programs under your home directory
-
-On Linux, harness workers run inside bubblewrap with your home directory replaced by an empty
-one, so a worker cannot read your files or credentials. Programs installed under your home
-disappear with it, and Node (through nvm) and Pi (through its installer) usually are. Two
-things must then be true for a worker to start.
-
-Swarm's own files need nothing from you: it has the sandbox show the Harness module's
-directory read-only, wherever Swarm is installed, so a worker can load what the module
-ships (Pi's extension, for one).
-
-**The sandbox shows the directories the programs live in.** Find where they really are:
-
-```sh
-readlink -f "$(which pi)" "$(which node)"
-# /home/you/.pi/agent/bin/pi
-# /home/you/.nvm/versions/node/v26.15.0/bin/node
-```
-
-and name each directory under your home in the central configuration. Workers see them
-read-only:
-
-```yaml
-profiles:
-  bubblewrap:
-    default:
-      expose: [~/.pi, ~/.nvm]
-```
-
-**`swarm run` is started with those programs on its `PATH`.** Workers get the `PATH` of the
-process that runs `swarm run`, not the one in your shell's startup files. nvm only adds
-Node to the `PATH` of interactive shells, so a service, a cron job, or a shell opened before
-Node was installed does not have it. Check in the shell that starts Swarm, or set `PATH` in
-the service's definition:
-
-```sh
-which pi node && swarm run
-```
-
-To see what a worker will see without running one, start a shell confined the same way,
-from the shell that starts Swarm. It should print both paths and Pi's version:
-
-```sh
-bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" \
-      --ro-bind ~/.pi ~/.pi --ro-bind ~/.nvm ~/.nvm \
-      -- sh -c 'command -v pi node && pi --version'
-```
-
-What each failure looks like in `swarm status`:
-
-| The stall says | What is wrong |
-| --- | --- |
-| `bwrap: execvp pi: No such file or directory` | Pi is not installed, not on the `PATH` of `swarm run`, or under a home directory that is not exposed. |
-| `/usr/bin/env: 'node': No such file or directory` | Pi started but cannot find Node: Node is not on the `PATH` of `swarm run`, or its directory is not exposed. |
-
-After fixing either, restart `swarm run` and clear the stall with `swarm retry <item>`.
+A worker can always read its working copy, the run's scratch directory, and the Harness
+module's own directory. Test a module with `swarm module-test path/to/module`.
 
 ## Configuration reference
 
-Everything a configuration may say. The central file may set every top-level key; a
-project's `.swarm/config.yaml` may set all but those marked central only. The state machine
-keys go in the state machine's file, and a project's in its `.swarm/machine.yaml`. A test checks these
-tables against what Swarm accepts.
+Everything a configuration may say; a test keeps these tables in step with Swarm. A
+project's `.swarm/config.yaml` may set every top-level key not marked central only.
 
 ### Top-level keys
 
@@ -463,9 +285,7 @@ tables against what Swarm accepts.
 
 ### State machine keys
 
-The state machine is a file of its own, which the central configuration names with
-`state_machine` (ADR 0015). It holds these keys and no others, and the central file holds
-none of them.
+These live only in the state machine file (ADR 0015).
 
 | Key | What it holds |
 | --- | --- |
@@ -475,9 +295,8 @@ none of them.
 | `states` | The states, by name (see [State keys](#state-keys)). A state set to null is removed. |
 | `platforms` | The same as in the central file: what differs on one platform, merged over the rest of this file there. |
 
-A source in `skill_sources` or `module_sources` may start from `{config_dir}` (the central
-configuration's directory) or `{project}` (a project's folder; skills only), or be
-`package:<package>/<path>`, a directory inside an installed package.
+A source in `skill_sources` or `module_sources` may start from `{config_dir}` or `{project}`
+(skills only), or be `package:<package>/<path>`.
 
 ### State keys
 
