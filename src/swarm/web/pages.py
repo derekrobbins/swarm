@@ -105,8 +105,10 @@ def _create_forms(project: str, machine: dict[str, Any], next: str) -> str:
     return f'<section id="commands">{"".join(forms)}{remove}</section>\n'
 
 
-def layout(title: str, body: str, attention: int, error: str | None = None) -> str:
-    """The whole document around a page's body; the title counts what needs attention."""
+def layout(title: str, body: str, attention: int, error: str | None = None, seq: int | None = None) -> str:
+    """The whole document around a page's body; the title counts what needs attention, and
+    `seq` is the newest activity line the page was rendered after, which the script starts from."""
+    data = "" if seq is None else f' data-seq="{seq}"'
     shown = f"({attention}) {title}" if attention > 0 else title
     error_html = f'<p id="error">{_e(error)}</p>\n' if error is not None else ""
     return (
@@ -121,7 +123,7 @@ def layout(title: str, body: str, attention: int, error: str | None = None) -> s
         "</head>\n"
         "<body>\n"
         '<nav><a href="/">Swarm</a></nav>\n'
-        "<main>\n"
+        f"<main{data}>\n"
         f"{error_html}{body}\n"
         "</main>\n"
         "</body>\n"

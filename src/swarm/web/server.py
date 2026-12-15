@@ -212,7 +212,8 @@ class _Handler(BaseHTTPRequestHandler):
             if length > MAX_BODY:
                 return self._page(413, "Swarm", "", error="The form is too large.")
             body = self.rfile.read(length)
-        if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" and not path.startswith("/static/"):
+        if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
+                and path != "/favicon.ico" and not path.startswith("/static/"):
             if method == "POST" or path == "/poll":
                 return self._page(401, "Sign in", pages.sign_in())
             return self._redirect("/sign-in")
@@ -226,6 +227,8 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 return self._sign_in(body)
             return self._page(200, "Sign in", pages.sign_in())
+        if method == "GET" and path == "/favicon.ico":
+            return self._send(204, b"", None)  # the UI has no icon; this keeps the console quiet
         if method == "GET" and path == "/poll":
             return self._poll(urlsplit(self.path).query)
         if method == "GET" and path.startswith("/static/"):
@@ -244,12 +247,13 @@ class _Handler(BaseHTTPRequestHandler):
         swarm = self._web.swarm
         parts = urlsplit(target)
         path = parts.path
+        seq, lines = self._web.feed.since()  # first, so the page is at least as new as its number
         projects = swarm.status()
         attention = _attention(projects)
         if path == "/":
             machines = {p["project"]: swarm.machine(p["project"]) for p in projects}
-            _, lines = self._web.feed.since()
-            self._page(status, "Swarm", pages.home(projects, machines, lines), attention=attention, error=notice)
+            self._page(status, "Swarm", pages.home(projects, machines, lines), attention=attention, error=notice,
+                       seq=seq)
             return True
         m = re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)
         if m is None:
@@ -270,7 +274,7 @@ class _Handler(BaseHTTPRequestHandler):
                 title = f"#{number} {entry['title']}"
         except SwarmError:
             return False
-        self._page(status, title, body, attention=attention,
+        self._page(status, title, body, attention=attention, seq=seq,
                    error=notice if notice is not None else project["error"])
         return True
 
@@ -370,8 +374,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _not_found(self) -> None:
         self._page(404, "Swarm", "", error="Nothing is at this address.")
 
-    def _page(self, status: int, title: str, body: str, attention: int = 0, error: str | None = None) -> None:
-        self._send(status, pages.layout(title, body, attention, error).encode("utf-8"), HTML)
+    def _page(self, status: int, title: str, body: str, attention: int = 0, error: str | None = None,
+              seq: int | None = None) -> None:
+        self._send(status, pages.layout(title, body, attention, error, seq).encode("utf-8"), HTML)
 
     def _redirect(self, location: str, cookie: str | None = None) -> None:
         headers = {"Location": location}

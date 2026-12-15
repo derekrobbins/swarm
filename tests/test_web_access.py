@@ -135,3 +135,15 @@ def test_swarm_run_serves_the_web_ui_until_it_is_stopped(h):
 def test_with_a_token_poll_needs_the_session(h):
     with h.web(token="s3cret") as web:
         assert web.get("/poll").status == 401
+
+
+def test_the_sign_in_page_has_no_activity_number(h):
+    with h.web(token="s3cret") as web:
+        assert "data-seq" not in web.get("/sign-in").html
+
+
+def test_there_is_no_icon_and_asking_needs_no_session(h):
+    with h.web() as web:
+        assert web.get("/favicon.ico").status == 204
+    with h.web(token="s3cret") as web:
+        assert web.get("/favicon.ico").status == 204

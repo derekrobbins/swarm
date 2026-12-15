@@ -184,3 +184,12 @@ def test_every_page_title_carries_the_attention_count_that_poll_reports(h, web):
     assert "<title>(1) app</title>" in web.get("/p/app").html
     assert "<title>(1) app</title>" in web.get("/p/app?view=board").html
     assert f"<title>(1) #{item} " in web.get(f"/p/app/{item}").html
+
+
+def test_a_page_says_which_activity_line_it_was_rendered_after(h, web):
+    assert '<main data-seq="0">' in web.get("/").html
+    h.cli("propose", "app", "something")
+    seq = web.json("/poll")["seq"]
+    assert seq >= 1
+    for path in ("/", "/p/app", "/p/app/1"):
+        assert f'<main data-seq="{seq}">' in web.get(path).html

@@ -1,19 +1,39 @@
 // Keeps a page current. Every two seconds it asks /poll what was recorded; when something was,
 // it adds the new activity lines, updates the attention count in the title and replaces what
-// <main> holds with <main> of a fresh copy of this same page.
+// <main> holds with <main> of a fresh copy of this same page. A replacement that cannot be
+// made yet (the operator is typing, or the fetch failed) is kept as stale and retried each tick.
 (function () {
   "use strict";
   const INTERVAL = 2000;
-  let seq = null; // null until the first answer: the page as served is the baseline
+  const first = document.querySelector("main");
+  // The newest activity line the page was rendered after; null on a page without one.
+  let seq = first === null || !first.dataset.seq ? null : Number(first.dataset.seq);
+  let stale = false; // something was recorded that the page does not show yet
 
   function setCount(attention) {
     const bare = document.title.replace(/^\(\d+\) /, "");
     document.title = attention > 0 ? "(" + attention + ") " + bare : bare;
   }
 
+  function showNewest() {
+    const activity = document.getElementById("activity");
+    if (activity !== null) activity.scrollTop = activity.scrollHeight;
+  }
+
   function typing(main) {
     const active = document.activeElement;
     return main.contains(active) && active.closest("form") !== null;
+  }
+
+  // Whether a field holds something the operator entered and has not sent.
+  function hasDraft(main) {
+    return Array.from(main.querySelectorAll("textarea, input, select")).some(function (f) {
+      if (f.tagName === "SELECT") {
+        return Array.from(f.options).some(function (o) { return o.selected !== o.defaultSelected; });
+      }
+      if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
+      return f.value !== f.defaultValue;
+    });
   }
 
   // The open <details> in <main>, found again after a replacement: a <details> with an id by
@@ -41,17 +61,34 @@
     location.href = "/sign-in";
   }
 
+  // Replaces <main> with the page's fresh one. Clears `stale` only when that was done, or when
+  // there is nothing to replace it with (a refusal or an error page is left as shown).
   async function replaceMain() {
     const main = document.querySelector("main");
-    if (main === null || typing(main)) return;
+    if (main === null) {
+      stale = false;
+      return;
+    }
+    if (typing(main) || hasDraft(main)) return;
     const response = await fetch(location.href, { credentials: "same-origin" });
     if (response.status === 401 || new URL(response.url).pathname === "/sign-in") return signIn();
+    if (!response.ok) {
+      stale = false;
+      return;
+    }
     const text = await response.text();
     const fresh = new DOMParser().parseFromString(text, "text/html").querySelector("main");
-    if (fresh === null || typing(main)) return; // the operator began typing while it loaded
+    if (fresh === null) {
+      stale = false;
+      return;
+    }
+    if (typing(main) || hasDraft(main)) return; // the operator began typing while it loaded
     const keys = openDetails(main);
     main.replaceChildren(...Array.from(fresh.childNodes).map(function (n) { return document.adoptNode(n); }));
     reopen(main, keys);
+    if (fresh.dataset.seq) seq = Number(fresh.dataset.seq);
+    stale = false;
+    showNewest();
   }
 
   async function poll() {
@@ -59,18 +96,24 @@
     if (response.status === 401) return signIn();
     const answer = await response.json();
     setCount(answer.attention);
-    const advanced = seq !== null && answer.seq !== seq;
-    seq = answer.seq;
-    if (!advanced) return;
-    const activity = document.getElementById("activity");
-    if (activity !== null) {
-      answer.lines.forEach(function (line) {
-        const li = document.createElement("li");
-        li.textContent = line;
-        activity.appendChild(li);
-      });
+    if (seq === null) {
+      seq = answer.seq; // a page that does not say where it was rendered: start from now
+      return;
     }
-    await replaceMain();
+    if (answer.seq > seq) {
+      stale = true;
+      const activity = document.getElementById("activity");
+      if (activity !== null) {
+        answer.lines.forEach(function (line) {
+          const li = document.createElement("li");
+          li.textContent = line;
+          activity.appendChild(li);
+        });
+        showNewest();
+      }
+      seq = answer.seq;
+    }
+    if (stale) await replaceMain();
   }
 
   // The next poll is set only once this one has finished, so a slow server is never queued
@@ -84,5 +127,6 @@
     setTimeout(tick, INTERVAL);
   }
 
+  showNewest();
   setTimeout(tick, INTERVAL);
 })();

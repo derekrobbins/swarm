@@ -177,7 +177,9 @@ web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}          # reach
   impact, create and remove projects. Answering takes your own words, with line breaks.
 
 The pages update within a couple of seconds of anything being recorded, including what you
-do from another terminal, and the tab's title shows how many things need your attention.
+do from another terminal, and the tab's title shows how many things need your attention. A page
+with an answer you have started typing and not sent waits until you send or clear it, and then
+updates.
 
 Anyone who reaches the web UI acts as you. A host that is not the loopback address needs a
 token, `token: {env: NAME}`, which names the environment variable it comes from (never the
