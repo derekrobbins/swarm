@@ -101,8 +101,11 @@ class Swarm:
         return row
 
     def project(self, project_id: int) -> ProjectContext:
+        """The project and its configuration; SwarmError if it has been removed, or if its
+        configuration cannot be read."""
         row = self.db.project(project_id)
-        assert row is not None
+        if row is None:
+            raise SwarmError(f"no project with id {project_id}")
         folder = Path(row["folder"])
         config = load_config(self.paths.config_file, folder)
         modules = ProjectModules(self.library, config)
@@ -291,6 +294,8 @@ class Swarm:
                 config = self.project(p["id"]).config
                 commands, facts_table, states = config.commands, config.facts, config.states
             except SwarmError as e:
+                if self.db.project(p["id"]) is None:
+                    continue  # removed since it was listed
                 error = str(e)
                 commands, facts_table, states = {}, {}, {}
             waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
