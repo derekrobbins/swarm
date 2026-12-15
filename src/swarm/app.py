@@ -339,14 +339,15 @@ class Swarm:
         return out
 
     def machine(self, project: str) -> dict[str, Any]:
-        """A project's states and commands in the configuration's order; both empty when the
-        configuration cannot be read."""
+        """A project's kinds, states and commands in the configuration's order; all empty when
+        the configuration cannot be read."""
         row = self.project_row(project)
         try:
             config = self.project(row["id"]).config
         except SwarmError:
-            return {"states": [], "commands": []}
+            return {"kinds": [], "states": [], "commands": []}
         return {
+            "kinds": list(config.kinds),
             "states": [{"name": n, "terminal": s.is_terminal} for n, s in config.states.items()],
             "commands": [
                 {"name": n, "help": c.help, "effect": "create" if c.create else "set" if c.set else "move"}

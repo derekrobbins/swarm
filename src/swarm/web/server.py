@@ -36,7 +36,7 @@ WRONG_TOKEN = "That is not the token."
 COOKIE = "swarm_web"
 MAX_BODY = 1024 * 1024
 HTML = "text/html; charset=utf-8"
-STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
+STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
 # On every response: no script or style from anywhere but the UI, no page inside another
 # site's frame (where one tricked click would post with the UI's own origin), and nothing kept
 # by a cache.
@@ -228,7 +228,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
                 and not (method == "GET" and (path == "/favicon.ico" or path.startswith("/static/"))):
             if method == "POST" or path == "/poll":
-                return self._page(401, "Sign in", pages.sign_in())
+                return self._page(401, "Sign in", pages.sign_in(), page="sign-in")
             return self._redirect("/sign-in")
         body = b""
         if method == "POST":
@@ -250,9 +250,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._redirect("/")
             if method == "POST":
                 return self._sign_in(body)
-            return self._page(200, "Sign in", pages.sign_in())
+            return self._page(200, "Sign in", pages.sign_in(), page="sign-in")
         if method == "GET" and path == "/favicon.ico":
-            return self._send(204, b"", None)  # the UI has no icon; this keeps the console quiet
+            return self._send(204, b"", None)  # the page names its own icon; this keeps the console quiet
         if method == "GET" and path == "/poll":
             return self._poll(urlsplit(self.path).query)
         if method == "GET" and path.startswith("/static/"):
@@ -283,28 +283,32 @@ class _Handler(BaseHTTPRequestHandler):
                     continue  # removed since `status` listed it
             shown = [p for p in projects if p["project"] in machines]
             self._page(status, "Swarm", pages.home(shown, machines, lines), attention=attention, error=notice,
-                       seq=seq)
+                       seq=seq, page="home")
             return True
         m = re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)
         if m is None:
             return False
         name, number = unquote(m[1]), None if m[2] is None else int(m[2])
+        crumbs = [(name, f"/p/{quote(name, safe='')}")]
         try:
             (project,) = swarm.status(name)
             machine = swarm.machine(name)
             if number is None:
-                board = parse_qs(parts.query).get("view") == ["board"]
-                body = pages.project_board(project, machine) if board else pages.project_tree(project, machine)
-                title = name
+                query = parse_qs(parts.query)
+                board = query.get("view") == ["board"]
+                body = pages.project_board(project, machine, show_empty=query.get("empty") == ["show"]) if board \
+                    else pages.project_tree(project, machine)
+                title, kind = name, "board" if board else "tree"
             else:
                 entry = next((i for i in project["items"] if i["number"] == number), None)
                 if entry is None:
                     return False
-                body = pages.item(entry, swarm.history(item_ref(name, number)), machine)
-                title = f"#{number} {entry['title']}"
+                body = pages.item(entry, swarm.history(item_ref(name, number)), machine, project["items"])
+                title, kind = f"#{number} {entry['title']}", "item"
+                crumbs.append((f"#{number}", f"{crumbs[0][1]}/{number}"))
         except SwarmError:
             return False
-        self._page(status, title, body, attention=attention, seq=seq,
+        self._page(status, title, body, attention=attention, seq=seq, crumbs=crumbs, page=kind,
                    error=notice if notice is not None else project["error"])
         return True
 
@@ -391,7 +395,7 @@ class _Handler(BaseHTTPRequestHandler):
         fields = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
         if self._web.is_token((fields.get("token") or [""])[0]):
             return self._redirect("/", cookie=self._web.session_cookie())
-        self._page(401, "Sign in", pages.sign_in(), error=WRONG_TOKEN)
+        self._page(401, "Sign in", pages.sign_in(), error=WRONG_TOKEN, page="sign-in")
 
     def _static(self, name: str) -> None:
         # Only the names the directory lists, so no path can reach a file outside it.
@@ -405,8 +409,9 @@ class _Handler(BaseHTTPRequestHandler):
         self._page(404, "Swarm", "", error="Nothing is at this address.")
 
     def _page(self, status: int, title: str, body: str, attention: int = 0, error: str | None = None,
-              seq: int | None = None) -> None:
-        self._send(status, pages.layout(title, body, attention, error, seq).encode("utf-8"), HTML)
+              seq: int | None = None, crumbs: list[tuple[str, str]] | None = None, page: str = "") -> None:
+        document = pages.layout(title, body, attention, error, seq, crumbs or (), page)
+        self._send(status, document.encode("utf-8"), HTML)
 
     def _redirect(self, location: str, cookie: str | None = None) -> None:
         headers = {"Location": location}

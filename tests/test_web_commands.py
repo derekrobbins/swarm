@@ -30,7 +30,7 @@ def test_a_project_is_created_and_an_item_proposed_from_the_pages(h, web):
     page = web.post("/projects", name="shop")
     assert page.status == 200 and page.has("tree")
     assert "text" in page.form("/p/shop/command/propose")
-    assert '<textarea name="text" rows="2"></textarea> <button>propose</button>' in page.html
+    assert "text" in page.form("/p/shop/command/research")      # one composer offers every create command
     web.post("/p/shop/command/propose", text="add a cart", next="/p/shop")
     assert [i["request"] for i in h.items("shop")] == ["add a cart"]
 
@@ -112,9 +112,10 @@ def test_a_project_is_removed_only_when_its_name_is_typed_and_no_worker_is_on_it
 
 def test_the_removal_form_says_what_removal_deletes(h, web):
     h.propose()
-    commands = web.get("/p/app").text("commands")
+    page = web.get("/p/app")
     assert (f"This deletes project app, its 1 items and their history, and will keep its folder "
-            f"{h.project_folder()}.") in commands
+            f"{h.project_folder()}.") in page.text("settings")
+    assert "<details open" not in page.html and web.get("/p/app?view=board").has("settings")
 
 
 def test_removing_a_project_deletes_its_folder_only_when_asked(h, web):
