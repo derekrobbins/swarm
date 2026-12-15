@@ -38,11 +38,17 @@ Any of these can be swapped for another module of the same module type; see
 
 Swarm comes as two distributions: `swarm`, the engine, and `swarm-defaults`, the default set,
 which holds the included configuration and the modules it names and ships the `swarm`
-command. Install the default set; it brings the engine with it:
+command. From the top of this checkout, install the default set; it brings the engine with it:
 
 ```sh
-uv tool install ./defaults
+./install.sh
 ```
+
+Run it again after each pull. It runs `uv tool install --reinstall ./defaults`: uv copies the
+code into its own environment, and the version number does not change between commits, so
+a plain `uv tool install` after a pull keeps the old code. A `swarm run` that is already
+running keeps the code it started with, and the script names any it finds so you can
+restart them.
 
 The first command to run is `swarm init`. It copies the included configuration into the
 central configuration directory and opens it in your editor (`$VISUAL`, else `$EDITOR`, else
