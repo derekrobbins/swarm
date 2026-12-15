@@ -7,7 +7,7 @@ import json
 import sys
 from typing import Any
 
-from swarm.app import Swarm
+from swarm.app import Swarm, removal_notice
 from swarm.config import BUILTIN_COMMANDS, CommandDef, load_config
 from swarm.errors import SwarmError
 from swarm.init import Included, diff, init, open_in_editor
@@ -90,6 +90,8 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
         print("No projects. Create one with: swarm new <name>")
     for p in projects:
         print(f"{p['project']}  ({p['folder']})")
+        if p["error"]:
+            print(f"  configuration cannot be read: {p['error']}")
         if not p["items"]:
             print("  no items")
         for i in p["items"]:
@@ -112,6 +114,11 @@ def _print_status(projects: list[dict[str, Any]]) -> None:
                     print(f"{indent}    {fact}: {value}")
                 how = "yes | no" if awaiting["yes_no"] else ("--option N | --text \"...\"" if awaiting["choices"] else "--text \"...\"")
                 print(f"{indent}    reply with: swarm {awaiting['command']} {item_ref(p['project'], i['number'])} {how}")
+            attention = i["attention"]
+            if attention and attention["why"] == "state":
+                print(f"{indent}  ! needs you: {attention['text']}")
+                for fact, value in attention["shows"].items():
+                    print(f"{indent}    {fact}: {value}")
 
 
 def _print_history(h: dict[str, Any]) -> None:
@@ -130,9 +137,7 @@ def _print_history(h: dict[str, Any]) -> None:
 def _confirm_remove(swarm: Swarm, name: str, delete_folder: bool) -> bool:
     """Whether the operator, told what removing the project deletes, types its name."""
     project = swarm.status(name)[0]
-    fate = "delete" if delete_folder else "keep"
-    print(f"This deletes project {name}, its {len(project['items'])} items and their history,"
-          f" and will {fate} its folder {project['folder']}.")
+    print(removal_notice(name, len(project["items"]), project["folder"], delete_folder))
     try:
         return input(f"Type {name} to confirm: ").strip() == name
     except EOFError:

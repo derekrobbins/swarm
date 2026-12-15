@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import ipaddress
 import sys
 from collections.abc import Hashable
 from importlib import resources
@@ -35,7 +36,7 @@ PROJECT_DIR_NAME = ".swarm"
 PROJECT_CONFIG_NAME = "config.yaml"
 PROJECT_MACHINE_NAME = "machine.yaml"
 PACKAGE_PREFIX = "package:"
-CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models", "state_machine")
+CENTRAL_ONLY_KEYS = ("projects_dir", "module_sources", "profiles", "model_servers", "models", "state_machine", "web")
 # The state machine: the keys its own file holds, and the only ones it may.
 MACHINE_KEYS = ("kinds", "facts", "commands", "states")
 
@@ -68,6 +69,29 @@ class ModelServer(_Strict):
         if v is not None and (not isinstance(v, dict) or list(v) != ["env"] or not isinstance(v["env"], str)):
             raise ValueError("api_key names the environment variable the key comes from, {env: NAME}; never the key itself")
         return v
+
+
+class Web(_Strict):
+    host: str = Field(min_length=1)
+    port: int = Field(ge=1, le=65535)
+    token: Any = None
+
+    @field_validator("token")
+    @classmethod
+    def _secret(cls, v: Any) -> dict[str, str] | None:
+        if v is not None and (not isinstance(v, dict) or list(v) != ["env"] or not isinstance(v["env"], str)):
+            raise ValueError("token names the environment variable the token comes from, {env: NAME}; never the token itself")
+        return v
+
+
+def is_loopback(host: str) -> bool:
+    """Whether `host` names only this machine: `localhost` or a loopback address."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class ModelDecl(_Strict):
@@ -133,6 +157,13 @@ class Step(_Strict):
         return _given_options(v)
 
 
+class Attention(_Strict):
+    """What the operator is to do outside Swarm for an item resting in the state."""
+
+    text: str = Field(min_length=1)
+    shows: list[str] = Field(default_factory=list)
+
+
 class StateDef(_Strict):
     steps: list[Step] = Field(default_factory=list)
     skill: str | None = None
@@ -148,6 +179,7 @@ class StateDef(_Strict):
     visit_limit: int | None = Field(default=None, ge=1)
     records_origin: bool = False
     write_files: list[str] = Field(default_factory=list)
+    attention: Attention | None = None
 
     @field_validator("models", mode="before")
     @classmethod
@@ -221,6 +253,7 @@ class Config(_Strict):
     models: dict[str, ModelDecl]
     default_model: str | None
     state_machine: str
+    web: Web | None
     skill_sources: list[str]
     module_sources: list[str]
     profiles: dict[str, dict[str, dict[str, Any]]]
@@ -495,6 +528,9 @@ def _check_whole(central_file: Path, raw: dict[str, Any]) -> None:
     if missing == ["state_machine"]:
         raise ConfigError(f"{central_file} lacks state_machine: name the file holding the state machine, such as "
                           'state_machine: "{config_dir}/machine.yaml"')
+    if missing == ["web"]:
+        raise ConfigError(f'{central_file} lacks web: add "web: null" to leave the web UI off, or '
+                          '"web: {host: 127.0.0.1, port: 8377}" to have swarm run serve it (ADR 0016)')
     if missing:
         raise ConfigError(
             f"{central_file} lacks {', '.join(missing)}: the central configuration is now the whole configuration. "
@@ -517,6 +553,10 @@ def validate_config(config: Config) -> None:
         if s.model is not None and s.model not in config.models:
             raise ConfigError(f"skill {skill!r} uses undeclared model {s.model!r}")
 
+    if config.web is not None and config.web.token is None and not is_loopback(config.web.host):
+        raise ConfigError(f"web: host {config.web.host!r} is not the loopback address, so anyone who can reach it "
+                          "acts as the operator; name a token, such as token: {env: SWARM_WEB_TOKEN}")
+
     states = config.states
     for name, fact in config.facts.items():
         check_fact(config, name, fact)
@@ -538,6 +578,12 @@ def validate_config(config: Config) -> None:
             raise ConfigError(f"{where} has work but leads nowhere")
         for fact in s.write_files:
             _check_fact(config, fact, f"{where}: write_files")
+        if s.attention is not None:
+            if not steps:
+                raise ConfigError(f"state {name!r} is terminal, so no item waits there for the operator; "
+                                  "attention belongs on a state with work")
+            for fact in s.attention.shows:
+                _check_fact(config, fact, f"{where}: attention")
         for step in steps:
             _check_step(config, where, step)
 

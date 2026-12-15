@@ -9,17 +9,22 @@ import os
 import shlex
 import subprocess
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from html.parser import HTMLParser
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
+import httpx
 import yaml
 
+from swarm.app import Swarm
 from swarm.cli import main
 from swarm.config import deep_merge
 from swarm.init import Included
 from swarm.testing.script import Script
+from swarm.web import WebServer
 
 FAKES_DIR = Path(__file__).resolve().parents[1] / "src" / "swarm" / "testing" / "modules"
 
@@ -62,6 +67,21 @@ LEAF = {
 
 def question(text: str, options: list[str], recommended: int = 0) -> dict[str, Any]:
     return {"question": text, "options": options, "recommended": recommended, "tradeoffs": "some"}
+
+
+def poke_machine(poke: dict, commands: dict | None = None) -> dict:
+    """A project machine with a `poke` command and state; `poke` gives the state's own keys."""
+    return {
+        "facts": {"flag": {"type": "text"}, "link": {"type": "text"}},
+        "commands": {"poke": {"help": "poke", "create": {"state": "poke"}}, **(commands or {})},
+        "states": {"poke": {"next": ["poked"], "requires": [{"no_fact": "flag"}], **poke},
+                   "poked": {"requires": [{"has_fact": "flag"}]}},
+    }
+
+
+# A state that records a link, then waits for the operator outside Swarm.
+WAITS = {"steps": [{"action": "set_facts", "with": {"link": "http://x/1"}}, {"action": "wait"}],
+         "attention": {"text": "press the button", "shows": ["link"]}}
 
 
 class Driver:
@@ -156,9 +176,22 @@ class Driver:
         out = self.cli("propose", project, text)
         return int(out.split("#")[1].split()[0])
 
+    def poke(self, text: str = "something", project: str = "app") -> int:
+        return int(self.cli("poke", project, text).split("#")[1].split()[0])
+
     def research(self, text: str, project: str = "app") -> int:
         out = self.cli("research", project, text)
         return int(out.split("#")[1].split()[0])
+
+    def waiting_question(self, text: str = "Which <b>format</b>?") -> tuple[int, int]:
+        """A top-level item and its question, which waits for the operator."""
+        self.script.write({**LEAF, "grill-arch": [{"result": {"questions": [question(text, ["plain text", "json"])]}},
+                                                  {"result": {"questions": []}}]})
+        self.script.add("consequential", {"result": {"consequential": True, "consequential_reason": "because"}})
+        item = self.propose()
+        self.run()
+        (q,) = [i["number"] for i in self.items() if i["kind"] == "question"]
+        return item, q
 
     def occupy_first_ids(self, items: int = 2) -> None:
         """Register a project `other` holding `items` rejected items, so the items of projects
@@ -217,3 +250,164 @@ class Driver:
 
     def operator_merges(self, item_id: int, project: str = "app") -> None:
         self.git("merge", "--no-ff", "-m", "merge", f"swarm/{item_id}", project=project)
+
+    # The web UI, as the operator's browser would use it
+
+    @contextmanager
+    def web(self, token: str | None = None, host: str = "127.0.0.1") -> Iterator[WebClient]:
+        """A web UI on the loopback address, or on `host`, over a Swarm of its own. The client
+        reaches a wildcard host through the loopback address."""
+        swarm = Swarm()
+        server = WebServer(swarm, host, 0, token)
+        try:
+            server.start()
+            url = f"http://127.0.0.1:{server.port}" if host == "0.0.0.0" else server.url
+            with WebClient(url) as client:
+                yield client
+        finally:
+            server.close()
+            swarm.close()
+
+
+class _Element:
+    def __init__(self, tag: str, attrs: dict[str, str]):
+        self.tag = tag
+        self.attrs = attrs
+        self.children: list[_Element | str] = []
+
+    def elements(self) -> Iterator[_Element]:
+        """This element and every element inside it, in document order."""
+        yield self
+        for child in self.children:
+            if isinstance(child, _Element):
+                yield from child.elements()
+
+    def text(self) -> str:
+        """Its text with whitespace collapsed; elements that are not inline are kept apart, as a browser shows them."""
+        parts: list[str] = []
+
+        def walk(element: _Element) -> None:
+            for child in element.children:
+                if isinstance(child, str):
+                    parts.append(child)
+                else:
+                    gap = "" if child.tag in _INLINE else " "
+                    parts.append(gap)
+                    walk(child)
+                    parts.append(gap)
+
+        walk(self)
+        return " ".join("".join(parts).split())
+
+
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_INLINE = {"a", "abbr", "b", "code", "em", "i", "kbd", "label", "mark", "q", "s", "small", "span", "strong", "sub",
+           "sup", "time", "u"}
+
+
+class _Tree(HTMLParser):
+    def __init__(self, html: str):
+        super().__init__(convert_charrefs=True)
+        self.root = _Element("", {})
+        self._open = [self.root]
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = _Element(tag, {k: v if v is not None else "" for k, v in attrs})
+        self._open[-1].children.append(element)
+        if tag not in _VOID:
+            self._open.append(element)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._open[-1].children.append(_Element(tag, {k: v if v is not None else "" for k, v in attrs}))
+
+    def handle_endtag(self, tag: str) -> None:
+        for depth in range(len(self._open) - 1, 0, -1):
+            if self._open[depth].tag == tag:
+                del self._open[depth:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        self._open[-1].children.append(data)
+
+
+class Page:
+    """One response from the web UI, read as the browser would."""
+
+    def __init__(self, response: httpx.Response):
+        self.status = response.status_code
+        self.html = response.text
+        self.headers = response.headers
+        self._root = _Tree(self.html).root
+        self._ids = {e.attrs["id"]: e for e in self._root.elements() if "id" in e.attrs}
+
+    def has(self, id: str) -> bool:
+        return id in self._ids
+
+    def text(self, id: str) -> str:
+        """The text inside the element with that id, whitespace collapsed; "" if there is none."""
+        element = self._ids.get(id)
+        return element.text() if element is not None else ""
+
+    def classes(self, id: str) -> set[str]:
+        element = self._ids.get(id)
+        return set(element.attrs.get("class", "").split()) if element is not None else set()
+
+    def form(self, action: str) -> dict[str, str]:
+        """What the form with exactly that action would send as it stands, without its buttons; KeyError if none."""
+        form = next((e for e in self._root.elements() if e.tag == "form" and e.attrs.get("action") == action), None)
+        if form is None:
+            raise KeyError(action)
+        fields: dict[str, str] = {}
+        for e in form.elements():
+            name = e.attrs.get("name")
+            if name is None:
+                continue
+            if e.tag == "input":
+                kind = e.attrs.get("type", "text").lower()
+                if kind in ("submit", "button", "reset", "image", "file"):
+                    continue
+                if kind in ("checkbox", "radio") and "checked" not in e.attrs:
+                    continue
+                fields[name] = e.attrs.get("value", "on" if kind in ("checkbox", "radio") else "")
+            elif e.tag == "textarea":
+                # A browser drops one line break straight after the opening tag.
+                fields[name] = "".join(c for c in e.children if isinstance(c, str)).removeprefix("\n")
+            elif e.tag == "select":
+                options = [o for o in e.elements() if o.tag == "option"]
+                chosen = next((o for o in options if "selected" in o.attrs), options[0] if options else None)
+                if chosen is not None:
+                    fields[name] = chosen.attrs.get("value", chosen.text())
+        return fields
+
+
+class WebClient:
+    """The operator's browser: keeps the session cookie, follows redirects, and posts from the UI's own origin."""
+
+    def __init__(self, url: str):
+        self.url = url
+        self.last_set_cookie = ""
+        self._client = httpx.Client(base_url=url, follow_redirects=True)
+
+    def __enter__(self) -> WebClient:
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._client.close()
+
+    def get(self, path: str, **headers: str) -> Page:
+        return self._page(self._client.get(path, headers=headers))
+
+    def post(self, action: str, headers: dict[str, str] | None = None, **fields: str) -> Page:
+        return self._page(self._client.post(action, data=fields, headers={"Origin": self.url, **(headers or {})}))
+
+    def json(self, path: str) -> Any:
+        return self._client.get(path).json()
+
+    def _page(self, response: httpx.Response) -> Page:
+        for r in [*response.history, response]:
+            cookies = r.headers.get_list("set-cookie")
+            if cookies:
+                self.last_set_cookie = cookies[-1]
+        return Page(response)

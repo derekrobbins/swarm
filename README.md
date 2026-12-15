@@ -124,6 +124,8 @@ swarm retry myapp#7 | swarm reject myapp#7 | swarm impact myapp#7 5
 swarm remove myapp                     # unregister a project; add --delete-folder to delete its folder too
 ```
 
+`swarm status` marks an item that waits on something you do outside Swarm, such as merging a branch, with `! needs you`.
+
 Each project numbers its own items from 1, and you name an item by its project and its
 item number, as `myapp#7`. Inside a project's folder the number alone will do:
 `swarm history 7`.
@@ -151,6 +153,45 @@ item afterwards, with each worker's full log.
 When a top-level item is finished, Swarm opens one pull request for its integration branch
 (or, without Code Hosting, leaves the branch `swarm/<item number>` for you to merge). Once you
 merge it, Swarm marks the item done.
+
+### The web UI
+
+Swarm can also show you what it is doing in a browser. It is off until the central
+`config.yaml` has a `web` key: `web: null` leaves it off, and `web: {host: 127.0.0.1, port: 8377}`
+makes `swarm run` serve it, print `Web UI: http://127.0.0.1:8377/` before it says it is running,
+and stop serving it when `swarm run` stops.
+
+```yaml
+web: {host: 127.0.0.1, port: 8377}                                       # this computer only
+web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}          # reachable from elsewhere
+```
+
+- **Home** puts what needs attention first, each item with the question or the fact you are
+  to act on and the buttons to answer it, then every project with how many of its items are
+  under way, resting and finished, and the activity feed `swarm run` prints.
+- **A project** is a tree of its items under their parents, with the finished ones folded
+  away, or, with `?view=board`, a board with a column for each state.
+- **An item** shows its request, facts, findings, children, blockers and its history, with
+  each worker run's inputs, result and log.
+- Every command the command line has is there too: create items, answer, move, retry, set an
+  impact, create and remove projects. Answering takes your own words, with line breaks.
+
+The pages update within a couple of seconds of anything being recorded, including what you
+do from another terminal, and the tab's title shows how many things need your attention. A page
+with an answer you have started typing and not sent waits until you send or clear it, and then
+updates.
+
+Anyone who reaches the web UI acts as you. A host that is not the loopback address needs a
+token, `token: {env: NAME}`, which names the environment variable it comes from (never the
+token itself) and which you type on a sign-in page, once per start of `swarm run` and per
+browser session. Make it long and random, such as the output of
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+
+The UI answers only requests that name it as you reached it. A loopback or named host is
+reached at exactly its own host and port, such as `http://127.0.0.1:8377/`. Swarm serves plain
+HTTP, so on a network that is not yours put it behind something that adds TLS: bind a wildcard
+host (`0.0.0.0` or `::`) with a token, and put a proxy in front that passes the `Host` header
+through.
 
 ## The workflow is configuration
 
@@ -294,6 +335,12 @@ A central `config.yaml` written before the state machine had its own file still 
 comments and any under its `platforms:` blocks, into `machine.yaml` beside `config.yaml`, and add `state_machine: "{config_dir}/machine.yaml"` to `config.yaml`. (Or run
 `swarm init --force` to copy the included pair, then re-apply your changes.)
 
+### Adding `web` to an existing central configuration
+
+`web` is a required central key (ADR 0016), so a central `config.yaml` written before the web UI
+is refused until it has one. Add `web: null` to leave the web UI off, or
+`web: {host: 127.0.0.1, port: 8377}` to have `swarm run` serve it.
+
 ## Modules
 
 Every external dependency is a module behind a module type: Version Control (git), Harness
@@ -404,6 +451,7 @@ tables against what Swarm accepts.
 | `verification` | The command that proves a change works, or null. |
 | `worker_environment` | Names of further environment variables workers and verification are given. |
 | `limits` | `worker_retries`, `validation_retries`, `visit_limit`, `depth_limit`, `poll_interval` and `time_limit_grace` (seconds), and `verification_timeout` (seconds). Every one must be set. |
+| `web` | `{host, port}` and an optional `token: {env: NAME}`: `swarm run` serves the web UI there, or null to leave it off. A host other than the loopback address needs a token. Central only. |
 | `state_machine` | The file holding the state machine: a path that may start from `{config_dir}` or `~`, or is relative to the central configuration's directory. Central only. |
 | `platforms` | Settings merged over the rest of the same file on one platform, by the name it starts: `linux`, `darwin`, `win32`. |
 
@@ -443,6 +491,7 @@ configuration's directory) or `{project}` (a project's folder; skills only), or 
 | `visit_limit` | How many times an item may enter this state, in place of `limits.visit_limit`. |
 | `records_origin` | When true, an item entering the state records the state it came from as its origin, for `next: [origin]`. |
 | `write_files` | Facts of type `files` whose files are written into a `branch` working copy before the state's worker starts. |
+| `attention` | `{text: ..., shows: [fact, ...]}`: for a state where an item waits on something the operator does outside Swarm. An item resting there is marked as needing the operator, with `text` and the shown facts. Only a state with work may have it. |
 
 ### Step keys
 

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import threading
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from swarm.bridge import ToolBridge
 from swarm.config import (
@@ -26,6 +27,9 @@ from swarm.paths import Paths, default_paths
 from swarm.servers import ServerPool
 from swarm.skills import load_skills
 from swarm.working_copies import remove_working_copies_under, repository_working_copies
+
+if TYPE_CHECKING:
+    from swarm.web import WebServer
 
 PROJECT_CONFIG_TEMPLATE = """\
 # Project configuration for Swarm. Keys here override the central configuration key by
@@ -97,8 +101,11 @@ class Swarm:
         return row
 
     def project(self, project_id: int) -> ProjectContext:
+        """The project and its configuration; SwarmError if it has been removed, or if its
+        configuration cannot be read."""
         row = self.db.project(project_id)
-        assert row is not None
+        if row is None:
+            raise SwarmError(f"no project with id {project_id}")
         folder = Path(row["folder"])
         config = load_config(self.paths.config_file, folder)
         modules = ProjectModules(self.library, config)
@@ -282,11 +289,15 @@ class Swarm:
         projects = [self.project_row(project)] if project else self.db.projects()
         out = []
         for p in projects:
+            error: str | None = None
             try:
-                config = load_config(self.paths.config_file, Path(p["folder"]))
-                commands, facts_table = config.commands, config.facts
-            except SwarmError:
-                commands, facts_table = {}, {}
+                config = self.project(p["id"]).config
+                commands, facts_table, states = config.commands, config.facts, config.states
+            except SwarmError as e:
+                if self.db.project(p["id"]) is None:
+                    continue  # removed since it was listed
+                error = str(e)
+                commands, facts_table, states = {}, {}, {}
             waiting_on = {st: (n, c.set) for n, c in commands.items() if c.set for st in c.set.states}
             marked = {n: f.mark for n, f in facts_table.items() if f.mark}
 
@@ -303,19 +314,45 @@ class Swarm:
                     "claimed": i["claim"] is not None, "stalled": bool(i["stalled"]),
                     "stalled_reason": i["stalled_reason"], "awaiting": None,
                     "marks": marks(self.db.facts(i["id"])),
+                    "finished": i["state"] in states and states[i["state"]].is_terminal, "attention": None,
                 }
+                facts = self.db.facts(i["id"])
                 if i["state"] in waiting_on:
                     name, effect = waiting_on[i["state"]]
-                    facts = self.db.facts(i["id"])
                     entry["awaiting"] = {
                         "command": name,
                         "yes_no": effect.fact in facts_table and fact_type(facts_table[effect.fact]).yes_no,
                         "choices": facts.get(effect.choices) if effect.choices else None,
                         "shows": {f: facts[f] for f in effect.shows if f in facts},
                     }
+                state = states.get(i["state"])
+                if i["stalled"]:
+                    entry["attention"] = {"why": "stalled", "text": i["stalled_reason"], "shows": {}}
+                elif entry["awaiting"]:
+                    entry["attention"] = {"why": "command", "text": commands[entry["awaiting"]["command"]].help,
+                                          "shows": entry["awaiting"]["shows"]}
+                elif state is not None and state.attention is not None and i["rest_until"] > 0:
+                    entry["attention"] = {"why": "state", "text": state.attention.text,
+                                          "shows": {f: facts[f] for f in state.attention.shows if f in facts}}
                 items.append(entry)
-            out.append({"project": p["name"], "folder": p["folder"], "items": items})
+            out.append({"project": p["name"], "folder": p["folder"], "items": items, "error": error})
         return out
+
+    def machine(self, project: str) -> dict[str, Any]:
+        """A project's states and commands in the configuration's order; both empty when the
+        configuration cannot be read."""
+        row = self.project_row(project)
+        try:
+            config = self.project(row["id"]).config
+        except SwarmError:
+            return {"states": [], "commands": []}
+        return {
+            "states": [{"name": n, "terminal": s.is_terminal} for n, s in config.states.items()],
+            "commands": [
+                {"name": n, "help": c.help, "effect": "create" if c.create else "set" if c.set else "move"}
+                for n, c in config.commands.items()
+            ],
+        }
 
     def history(self, ref: str) -> dict[str, Any]:
         item = self.item_row(ref)
@@ -333,7 +370,36 @@ class Swarm:
     def run(self, until_idle: bool = False) -> None:
         from swarm.orchestrator import Orchestrator
 
-        Orchestrator(self).run(until_idle=until_idle)
+        server = None if until_idle else self._web_server()
+        try:
+            if server is not None:
+                server.start()
+                print(f"Web UI: {server.url}/", flush=True)
+            Orchestrator(self).run(until_idle=until_idle)
+        finally:
+            if server is not None:
+                server.close()
+
+    def _web_server(self) -> WebServer | None:
+        """The web UI the central configuration asks for, or None. Built from the validated
+        configuration, so a wildcard host always has its token."""
+        web = load_config(self.paths.config_file).web
+        if web is None:
+            return None
+        from swarm.web import WebServer
+
+        token = None
+        if web.token is not None:
+            token = os.environ.get(web.token["env"])
+            if not token:
+                raise SwarmError(f"web: token comes from the environment variable {web.token['env']}, which is not set")
+        return WebServer(self, web.host, web.port, token)
+
+
+def removal_notice(name: str, items: int, folder: str, delete_folder: bool) -> str:
+    """What removing a project deletes, as both operator interfaces say it before they remove it."""
+    return (f"This deletes project {name}, its {items} items and their history,"
+            f" and will {'delete' if delete_folder else 'keep'} its folder {folder}.")
 
 
 def _delete(directory: Path) -> str | None:

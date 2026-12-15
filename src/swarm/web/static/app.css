@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --text: #1c1c1e;
+  --muted: #5f6368;
+  --border: #d0d4d9;
+  --surface: #f4f5f7;
+  --link: #0b57d0;
+  --attention: #b45309;
+  --error: #b00020;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a;
+    --text: #e8eaed;
+    --muted: #9aa0a6;
+    --border: #3c4043;
+    --surface: #222427;
+    --link: #8ab4f8;
+    --attention: #fbbf24;
+    --error: #f28b82;
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+  margin: 0 auto;
+  max-width: 60rem;
+  padding: 0 1rem;
+}
+
+a {
+  color: var(--link);
+}
+
+nav {
+  padding: 0.75rem 0;
+}
+
+#error {
+  border-left: 0.25rem solid var(--error);
+  padding-left: 0.5rem;
+}
+
+#notice {
+  border-left: 0.25rem solid var(--attention);
+  color: var(--attention);
+  font-weight: 600;
+  padding-left: 0.5rem;
+}
+
+.attention,
+#attention article {
+  border-left: 0.25rem solid var(--attention);
+  color: var(--text);
+}
+
+span.attention {
+  color: var(--attention);
+  font-weight: 600;
+  padding-left: 0.25rem;
+}
+
+#attention article {
+  margin-bottom: 1rem;
+  padding-left: 0.5rem;
+}
+
+.state,
+.kind,
+.impact,
+.help {
+  color: var(--muted);
+}
+
+.stalled {
+  color: var(--error);
+}
+
+.lines {
+  white-space: pre-wrap;
+}
+
+pre {
+  background: var(--surface);
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  white-space: pre-wrap;
+}
+
+textarea,
+input[type="text"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font: inherit;
+  max-width: 100%;
+}
+
+#activity {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+#board {
+  align-items: flex-start;
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+}
+
+.column {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  flex: 0 0 18rem;
+  padding: 0 0.5rem 0.5rem;
+}
+
+.column.empty {
+  flex: 0 0 2.5rem;
+  padding: 0;
+  width: 2.5rem;
+}
+
+.column.empty h3 {
+  margin: 0.5rem 0;
+  text-align: center;
+  writing-mode: vertical-rl;
+}
+
+.card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  body {
+    padding: 0 0.5rem;
+  }
+
+  .column {
+    flex-basis: 16rem;
+  }
+
+  .column.empty {
+    flex-basis: 2.5rem;
+  }
+}

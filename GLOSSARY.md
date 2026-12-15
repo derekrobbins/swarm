@@ -106,6 +106,10 @@ _Avoid_: Previous state, return state, caller
 The mark on an item whose work keeps failing or which has no state it may enter. A stalled item is not picked up until the operator clears it; it is not a state.
 _Avoid_: Blocked, failed, stuck
 
+**Attention**:
+What an item needs when only the operator can move it on: it waits for a command from them, it is stalled, or it waits for something they do outside Swarm, such as merging its integration branch. It is not a state.
+_Avoid_: Blocked, needs input, action required
+
 **Claim**:
 The mark that work is currently under way on an item. It is separate from the item's state and is released if the work is abandoned.
 _Avoid_: Lock, in-progress state, assignment
@@ -139,6 +143,10 @@ _Avoid_: Endpoint, provider, backend
 **Operator**:
 The single human who runs Swarm, proposes items and answers its questions.
 _Avoid_: User, human, developer
+
+**Operator interface**:
+A way the operator gives commands and reads Swarm's views, such as the command line or the web UI. Every operator interface offers the same commands and decides nothing itself.
+_Avoid_: Front end, client, dashboard, console
 
 **Orchestrator**:
 The long-running Swarm process that picks up resting items, highest impact first, and dispatches workers to act on them.

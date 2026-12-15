@@ -298,7 +298,7 @@ def test_a_central_file_from_an_earlier_swarm_says_how_to_upgrade_in_one_message
         profiles: {}
         """), encoding="utf-8")
     out = h.cli("status", expect=1)
-    missing = "limits, module_sources, skill_sources, skills, state_machine, verification, worker_environment"
+    missing = "limits, module_sources, skill_sources, skills, state_machine, verification, web, worker_environment"
     assert out.strip() == f"swarm: {central} lacks {missing}: {UPGRADE_ROUTE}"
 
 
@@ -343,6 +343,47 @@ def test_a_central_configuration_lacking_only_state_machine_says_to_name_it(h):
     assert h.cli("status", expect=1).strip() == (
         f"swarm: {central} lacks state_machine: name the file holding the state machine, such as "
         'state_machine: "{config_dir}/machine.yaml"')
+
+
+def test_the_included_configuration_leaves_the_web_ui_off():
+    assert included_configuration()["web"] is None
+
+
+def test_a_central_configuration_lacking_only_web_says_what_to_add(h):
+    central = h.home / "config" / "config.yaml"
+    del h.central["web"]
+    h.write_central()
+    assert h.cli("status", expect=1).strip() == (
+        f'swarm: {central} lacks web: add "web: null" to leave the web UI off, or '
+        '"web: {host: 127.0.0.1, port: 8377}" to have swarm run serve it (ADR 0016)')
+
+
+def test_a_project_may_not_switch_the_web_ui_on(h):
+    h.write_project_config({"web": {"host": "127.0.0.1", "port": 8377}})
+    assert "web may only be set in the central configuration" in h.cli("propose", "app", "x", expect=1)
+
+
+@pytest.mark.parametrize("web", [
+    {"host": "127.0.0.1", "port": 8377}, {"host": "localhost", "port": 8377}, {"host": "::1", "port": 8377},
+    {"host": "0.0.0.0", "port": 8377, "token": {"env": "SWARM_WEB_TOKEN"}},
+])
+def test_a_web_ui_on_loopback_or_with_a_token_is_accepted(h, web):
+    h.write_central(web=web)
+    h.cli("status")
+
+
+@pytest.mark.parametrize("web, message", [
+    ({"host": "0.0.0.0", "port": 8377}, "web: host '0.0.0.0' is not the loopback address, so anyone who can reach it acts as the operator"),
+    ({"host": "192.168.1.5", "port": 8377}, "name a token, such as token: {env: SWARM_WEB_TOKEN}"),
+    ({"host": "0.0.0.0", "port": 8377, "token": "sekrit"}, "{env: NAME}; never the token itself"),
+    ({"host": "127.0.0.1", "port": 0}, "is invalid"),
+    ({"host": "127.0.0.1", "port": 70000}, "is invalid"),
+    ({"host": "127.0.0.1"}, "is invalid"),
+    ({"host": "", "port": 8377, "token": {"env": "SWARM_WEB_TOKEN"}}, "is invalid"),
+])
+def test_a_web_ui_that_would_be_open_or_malformed_is_refused(h, web, message):
+    h.write_central(web=web)
+    assert message in h.cli("status", expect=1)
 
 
 def test_the_state_machine_must_name_a_file_not_a_package(h):

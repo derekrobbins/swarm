@@ -105,7 +105,11 @@ class Orchestrator:
 
     def _remove(self, repository: str, repository_id: int, path: str) -> None:
         for p in self.db.projects():
-            if self.db.repository(p["id"])["id"] == repository_id:
+            try:
+                owner = self.db.repository(p["id"])["id"]
+            except SwarmError:
+                continue  # removed since it was listed
+            if owner == repository_id:
                 try:
                     self.swarm.project(p["id"]).vc.remove_working_copy(repository, path)
                 except Exception:
@@ -125,6 +129,8 @@ class Orchestrator:
             try:
                 project = self.swarm.project(p["id"])
             except SwarmError as e:
+                if self.db.project(p["id"]) is None:
+                    continue  # removed since it was listed
                 if self._skipped.get(p["name"]) != str(e):
                     self._skipped[p["name"]] = str(e)
                     _say(f"swarm: skipping project {p['name']!r}: {e}")

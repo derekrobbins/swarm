@@ -234,8 +234,10 @@ class Db:
         return runs
 
     def repository(self, project_id: int) -> sqlite3.Row:
+        """The project's repository; every project has one, until the project is removed."""
         row = self.one("SELECT * FROM repositories WHERE project_id=?", (project_id,))
-        assert row is not None
+        if row is None:
+            raise SwarmError(f"no project with id {project_id}")
         return row
 
     # Items

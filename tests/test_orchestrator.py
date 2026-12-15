@@ -8,6 +8,8 @@ import sys
 import pytest
 
 from driver import LEAF, Driver
+from swarm.db import Db
+from swarm.orchestrator import Orchestrator
 
 PASS = f'"{sys.executable}" -c "pass"'
 
@@ -125,6 +127,35 @@ def test_one_orchestrator_serves_every_registered_project(h):
     b = h.propose("b", project="other")
     h.run()
     assert h.item(a)["state"] == "merge" and h.item(b)["state"] == "merge"
+
+
+def test_a_project_removed_while_swarm_run_works_is_skipped(h, monkeypatch):
+    h.cli("new", "gone")
+    h.write_project_config({"verification": PASS}, name="gone")
+    h.script.write(LEAF)
+    a = h.propose("a")
+    h.propose("b", project="gone")
+    armed: list[bool] = []
+    candidates, listing = Orchestrator.candidates, Db.projects
+
+    def picking(self, until_idle):
+        armed.append(True)  # startup has loaded every project; from here on the trap is set
+        return candidates(self, until_idle)
+
+    def listed_then_removed(self):
+        # As `swarm remove` from another terminal, or the web UI, would between the listing and the loading.
+        rows = listing(self)
+        gone = self.project("gone")
+        if armed and gone is not None:
+            self.remove_project(gone["id"])
+        return rows
+
+    with monkeypatch.context() as m:
+        m.setattr(Orchestrator, "candidates", picking)
+        m.setattr(Db, "projects", listed_then_removed)
+        out = h.cli("run", "--until-idle")
+    assert [p["project"] for p in h.status()] == ["app"]
+    assert h.item(a)["state"] == "merge" and "skipping" not in out
 
 
 def test_unknown_items_and_projects_are_reported(h):
