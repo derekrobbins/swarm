@@ -130,3 +130,8 @@ def test_swarm_run_serves_the_web_ui_until_it_is_stopped(h):
             run.stdout.close()
     with pytest.raises(httpx.ConnectError):
         httpx.get(f"http://127.0.0.1:{port}/")
+
+
+def test_with_a_token_poll_needs_the_session(h):
+    with h.web(token="s3cret") as web:
+        assert web.get("/poll").status == 401

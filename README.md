@@ -154,6 +154,36 @@ When a top-level item is finished, Swarm opens one pull request for its integrat
 (or, without Code Hosting, leaves the branch `swarm/<item number>` for you to merge). Once you
 merge it, Swarm marks the item done.
 
+### The web UI
+
+Swarm can also show you what it is doing in a browser. It is off until the central
+`config.yaml` has a `web` key: `web: null` leaves it off, and `web: {host: 127.0.0.1, port: 8377}`
+makes `swarm run` serve it, print `Web UI: http://127.0.0.1:8377/` before it says it is running,
+and stop serving it when `swarm run` stops.
+
+```yaml
+web: {host: 127.0.0.1, port: 8377}                                       # this computer only
+web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}          # reachable from elsewhere
+```
+
+- **Home** puts what needs attention first, each item with the question or the fact you are
+  to act on and the buttons to answer it, then every project with how many of its items are
+  under way, resting and finished, and the activity feed `swarm run` prints.
+- **A project** is a tree of its items under their parents, with the finished ones folded
+  away, or, with `?view=board`, a board with a column for each state.
+- **An item** shows its request, facts, findings, children, blockers and its history, with
+  each worker run's inputs, result and log.
+- Every command the command line has is there too: create items, answer, move, retry, set an
+  impact, create and remove projects. Answering takes your own words, with line breaks.
+
+The pages update within a couple of seconds of anything being recorded, including what you
+do from another terminal, and the tab's title shows how many things need your attention.
+
+Anyone who reaches the web UI acts as you. A host that is not the loopback address needs a
+token, `token: {env: NAME}`, which names the environment variable it comes from (never the
+token itself) and which you type once on a sign-in page. Swarm serves plain HTTP, so on a
+network that is not yours put it behind something that adds TLS.
+
 ## The workflow is configuration
 
 `swarm init` copies the default state machine, from

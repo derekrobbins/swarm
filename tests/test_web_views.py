@@ -140,3 +140,47 @@ def test_the_board_takes_its_columns_from_the_items_when_the_configuration_canno
     h.write_project_machine({"states": {"grill": {"next": ["nowhere"]}}})
     page = web.get("/p/app?view=board")
     assert page.status == 200 and f"#{q}" in page.text("col-ask-operator")
+
+
+def test_poll_reports_what_was_recorded_since_and_how_much_needs_attention(h, web):
+    first = web.json("/poll")
+    assert first == {"seq": 0, "lines": [], "attention": 0}
+    h.write_project_machine(poke_machine({"action": "set_facts", "with": {"link": "x"}}))
+    item = h.poke()
+    second = web.json("/poll?after=0")
+    assert second["seq"] >= 1 and any("created in poke: something" in line for line in second["lines"])
+    h.run()  # the item stalls
+    third = web.json(f"/poll?after={second['seq']}")
+    assert third["attention"] == 1 and any("stalled" in line for line in third["lines"])
+    assert web.json(f"/poll?after={third['seq']}")["lines"] == []
+    assert len(web.json("/poll?after=soon")["lines"]) == third["seq"]
+    assert item
+
+
+def test_the_home_page_carries_the_activity_feed_as_typed(h, web):
+    h.cli("propose", "app", "<i>quick</i> fix")
+    page = web.get("/")
+    assert "created in classify: <i>quick</i> fix" in page.text("activity") and "<i>quick" not in page.html
+
+
+def test_the_page_loads_its_script_and_stylesheet_from_static(web):
+    page = web.get("/")
+    assert '<script src="/static/app.js" defer></script>' in page.html and 'name="viewport"' in page.html
+    assert web.get("/static/app.js").headers["content-type"].startswith("text/javascript")
+    assert web.get("/static/app.css").headers["content-type"].startswith("text/css")
+    assert "prefers-color-scheme: dark" in web.get("/static/app.css").html
+
+
+@pytest.mark.parametrize("path", ["/static/server.py", "/static/../server.py", "/static/%2e%2e/server.py", "/static/"])
+def test_only_the_static_files_are_served_from_static(web, path):
+    assert web.get(path).status == 404
+
+
+def test_every_page_title_carries_the_attention_count_that_poll_reports(h, web):
+    h.write_project_machine(poke_machine(WAITS))
+    item = h.poke()
+    h.run()
+    assert web.json("/poll")["attention"] == 1
+    assert "<title>(1) app</title>" in web.get("/p/app").html
+    assert "<title>(1) app</title>" in web.get("/p/app?view=board").html
+    assert f"<title>(1) #{item} " in web.get(f"/p/app/{item}").html

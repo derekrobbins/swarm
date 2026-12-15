@@ -11,6 +11,7 @@ needs the session cookie.
 from __future__ import annotations
 
 import hmac
+import json
 import ipaddress
 import re
 import secrets
@@ -28,6 +29,7 @@ from swarm.app import Swarm
 from swarm.errors import SwarmError
 from swarm.items import item_ref
 from swarm.web import pages
+from swarm.web.feed import Feed
 
 NOT_SERVED = "This address is not one Swarm serves."
 WRONG_TOKEN = "That is not the token."
@@ -93,6 +95,7 @@ class WebServer:
         self._session = secrets.token_urlsafe(32)
         self._hosts: frozenset[str] = frozenset()
         self._server: _Server | None = None
+        self.feed = Feed(swarm.db)
 
     @property
     def url(self) -> str:
@@ -223,6 +226,8 @@ class _Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 return self._sign_in(body)
             return self._page(200, "Sign in", pages.sign_in())
+        if method == "GET" and path == "/poll":
+            return self._poll(urlsplit(self.path).query)
         if method == "GET" and path.startswith("/static/"):
             return self._static(path.removeprefix("/static/"))
         if method == "GET":
@@ -239,11 +244,12 @@ class _Handler(BaseHTTPRequestHandler):
         swarm = self._web.swarm
         parts = urlsplit(target)
         path = parts.path
+        projects = swarm.status()
+        attention = _attention(projects)
         if path == "/":
-            projects = swarm.status()
             machines = {p["project"]: swarm.machine(p["project"]) for p in projects}
-            self._page(status, "Swarm", pages.home(projects, machines), attention=_attention(projects),
-                       error=notice)
+            _, lines = self._web.feed.since()
+            self._page(status, "Swarm", pages.home(projects, machines, lines), attention=attention, error=notice)
             return True
         m = re.fullmatch(r"/p/([^/]+)(?:/(\d+))?", path)
         if m is None:
@@ -264,8 +270,16 @@ class _Handler(BaseHTTPRequestHandler):
                 title = f"#{number} {entry['title']}"
         except SwarmError:
             return False
-        self._page(status, title, body, error=notice if notice is not None else project["error"])
+        self._page(status, title, body, attention=attention,
+                   error=notice if notice is not None else project["error"])
         return True
+
+    def _poll(self, query: str) -> None:
+        """What was recorded after the number given, and how much needs the operator."""
+        after = parse_qs(query).get("after", [""])[0]
+        seq, lines = self._web.feed.since(int(after) if re.fullmatch(r"[0-9]{1,18}", after) else None)
+        answer = {"seq": seq, "lines": lines, "attention": _attention(self._web.swarm.status())}
+        self._send(200, json.dumps(answer).encode("utf-8"), "application/json")
 
     # Commands: each acts on the project or item its path names, and nothing else.
 

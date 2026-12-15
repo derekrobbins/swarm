@@ -114,8 +114,10 @@ def layout(title: str, body: str, attention: int, error: str | None = None) -> s
         '<html lang="en">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{_e(shown)}</title>\n"
         '<link rel="stylesheet" href="/static/app.css">\n'
+        '<script src="/static/app.js" defer></script>\n'
         "</head>\n"
         "<body>\n"
         '<nav><a href="/">Swarm</a></nav>\n'
@@ -127,7 +129,7 @@ def layout(title: str, body: str, attention: int, error: str | None = None) -> s
     )
 
 
-def home(projects: list[dict[str, Any]], machines: dict[str, dict[str, Any]]) -> str:
+def home(projects: list[dict[str, Any]], machines: dict[str, dict[str, Any]], lines: list[str]) -> str:
     """What needs attention across every project, then each project with its counts."""
     needs: list[str] = []
     for p in projects:
@@ -167,7 +169,8 @@ def home(projects: list[dict[str, Any]], machines: dict[str, dict[str, Any]]) ->
     create = _form("/projects", "/", '<label>New project <input type="text" name="name" value=""></label> <button>create</button>')
     return (
         f'<section id="attention">\n<h2>Needs attention</h2>\n{attention_html}\n</section>\n'
-        f'<section id="projects">\n<h2>Projects</h2>\n{projects_html}\n{create}\n</section>'
+        f'<section id="projects">\n<h2>Projects</h2>\n{projects_html}\n{create}\n</section>\n'
+        f'<section><h2>Activity</h2><ol id="activity">{"".join(f"<li>{_e(line)}</li>" for line in lines)}</ol></section>'
     )
 
 
