@@ -351,6 +351,7 @@ def test_a_web_ui_on_loopback_or_with_a_token_is_accepted(h, web):
     ({"host": "127.0.0.1", "port": 0}, "is invalid"),
     ({"host": "127.0.0.1", "port": 70000}, "is invalid"),
     ({"host": "127.0.0.1"}, "is invalid"),
+    ({"host": "", "port": 8377, "token": {"env": "SWARM_WEB_TOKEN"}}, "is invalid"),
 ])
 def test_a_web_ui_that_would_be_open_or_malformed_is_refused(h, web, message):
     h.write_central(web=web)

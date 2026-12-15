@@ -71,7 +71,7 @@ class ModelServer(_Strict):
 
 
 class Web(_Strict):
-    host: str
+    host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     token: Any = None
 

@@ -183,8 +183,15 @@ updates.
 
 Anyone who reaches the web UI acts as you. A host that is not the loopback address needs a
 token, `token: {env: NAME}`, which names the environment variable it comes from (never the
-token itself) and which you type once on a sign-in page. Swarm serves plain HTTP, so on a
-network that is not yours put it behind something that adds TLS.
+token itself) and which you type on a sign-in page, once per start of `swarm run` and per
+browser session. Make it long and random, such as the output of
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+
+The UI answers only requests that name it as you reached it. A loopback or named host is
+reached at exactly its own host and port, such as `http://127.0.0.1:8377/`. Swarm serves plain
+HTTP, so on a network that is not yours put it behind something that adds TLS: bind a wildcard
+host (`0.0.0.0` or `::`) with a token, and put a proxy in front that passes the `Host` header
+through.
 
 ## The workflow is configuration
 

@@ -12,7 +12,7 @@ import time
 import httpx
 import pytest
 
-from driver import Driver
+from driver import Driver, WebClient
 from swarm.app import Swarm
 
 PASS = f'"{sys.executable}" -c "pass"'
@@ -34,7 +34,8 @@ def web(h):
 def test_the_home_page_is_served_on_loopback_without_a_login(web):
     page = web.get("/")
     assert page.status == 200 and page.has("projects")
-    assert page.headers["content-security-policy"] == "default-src 'self'"
+    assert page.headers["content-security-policy"] == "default-src 'self'; frame-ancestors 'none'"
+    assert page.headers["x-frame-options"] == "DENY"
     assert page.headers["x-content-type-options"] == "nosniff" and page.headers["cache-control"] == "no-store"
 
 
@@ -43,9 +44,53 @@ def test_a_request_for_another_host_is_refused(web):
     assert page.status == 403 and "This address is not one Swarm serves." in page.html
 
 
-@pytest.mark.parametrize("headers", [{"Origin": "http://evil.example"}, {"Origin": ""}])
+@pytest.mark.parametrize("headers", [{"Origin": "http://evil.example"}, {"Origin": ""}, {"Origin": "null"}])
 def test_a_post_from_another_origin_is_refused(web, headers):
     assert web.post("/sign-in", headers=headers, token="x").status == 403
+
+
+def test_a_post_without_an_origin_is_refused(web):
+    assert httpx.post(f"{web.url}/sign-in", data={"token": "x"}).status_code == 403
+
+
+@pytest.fixture
+def wildcard(h):
+    """A web UI on a wildcard host, which always has a token, reached as a proxy would."""
+    with h.web(token="s3cret", host="0.0.0.0") as web:
+        yield web
+
+
+def test_a_wildcard_host_answers_any_host(wildcard):
+    assert wildcard.get("/sign-in", Host="swarm.example.com").form("/sign-in") == {"token": ""}
+    assert wildcard.get("/sign-in", Host="10.0.0.7:9000").status == 200
+
+
+@pytest.mark.parametrize("host, origin", [
+    ("swarm.example.com", "https://swarm.example.com"),
+    ("Swarm.Example.com", "https://swarm.example.COM"),
+    ("swarm.example.com:443", "https://swarm.example.com"),
+    ("swarm.example.com", "https://swarm.example.com:443"),
+    ("swarm.example.com", "http://swarm.example.com"),
+    ("swarm.example.com:8377", "http://swarm.example.com:8377"),
+    ("[::1]:8377", "https://[::1]:8377"),
+])
+def test_a_post_whose_origin_names_its_host_is_accepted_behind_a_tls_proxy(wildcard, host, origin):
+    wildcard.post("/sign-in", headers={"Host": host, "Origin": origin}, token="s3cret")
+    assert "swarm_web=" in wildcard.last_set_cookie
+
+
+@pytest.mark.parametrize("host, origin", [
+    ("swarm.example.com", "https://evil.example.com"),
+    ("swarm.example.com", "https://swarm.example.com:8443"),
+    ("swarm.example.com:443", "http://swarm.example.com"),
+    ("swarm.example.com", "ftp://swarm.example.com"),
+    ("swarm.example.com", "https://evil.example@swarm.example.com"),
+    ("swarm.example.com", "https://swarm.example.com/x"),
+    ("swarm.example.com", "null"),
+])
+def test_a_post_whose_origin_names_another_host_is_refused(wildcard, host, origin):
+    page = wildcard.post("/sign-in", headers={"Host": host, "Origin": origin}, token="s3cret")
+    assert page.status == 403 and wildcard.last_set_cookie == ""
 
 
 def test_an_unknown_path_is_not_found(web):
@@ -130,6 +175,26 @@ def test_swarm_run_serves_the_web_ui_until_it_is_stopped(h):
             run.stdout.close()
     with pytest.raises(httpx.ConnectError):
         httpx.get(f"http://127.0.0.1:{port}/")
+
+
+def test_a_cookie_that_cannot_be_parsed_does_not_hide_the_session(h):
+    with h.web(token="s3cret") as web:
+        web.post("/sign-in", token="s3cret")
+        session = web.last_set_cookie.split(";")[0]
+        with WebClient(web.url) as browser:
+            assert browser.get("/", Cookie=f"theme=dark mode; {session}").has("projects")
+            assert browser.get("/", Cookie=f'bad"one=x; {session}').has("projects")
+
+
+def test_without_the_session_a_post_is_refused_before_its_body_is_read(h):
+    with h.web(token="s3cret") as web:
+        host = web.url.removeprefix("http://")
+        address, port = host.rsplit(":", 1)
+        with socket.create_connection((address, int(port)), timeout=5) as browser:
+            # The body is announced and never sent: a server that waited for it would not answer.
+            browser.sendall(f"POST /projects HTTP/1.1\r\nHost: {host}\r\nOrigin: {web.url}\r\n"
+                            "Content-Length: 1000000\r\n\r\n".encode())
+            assert browser.recv(64).startswith(b"HTTP/1.0 401")
 
 
 def test_with_a_token_poll_needs_the_session(h):

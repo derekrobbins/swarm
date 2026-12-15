@@ -2,10 +2,11 @@
 
 It is an operator interface beside the command line (ADR 0016). Anyone who reaches it acts
 as the operator, so every request is checked before it is routed: its `Host` must name an
-address Swarm serves, which stops a page on another site reaching it through DNS
-rebinding; a `POST` must come from the UI's own origin, since any page the operator's
-browser visits can post to a loopback port; and with a token, every page but the sign-in
-needs the session cookie.
+address Swarm serves (on a wildcard address, any), which stops a page on another site
+reaching it through DNS rebinding; a `POST` must come from the UI's own origin, the host and
+port its `Host` names, since any page the operator's browser visits can post to a loopback
+port; and with a token, every page but the sign-in and the static files needs the session
+cookie, which is checked before a form is read.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ import secrets
 import socket
 import sys
 import threading
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from importlib.resources.abc import Traversable
@@ -37,9 +37,12 @@ COOKIE = "swarm_web"
 MAX_BODY = 1024 * 1024
 HTML = "text/html; charset=utf-8"
 STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
-# On every response: no script or style from anywhere but the UI, and nothing kept by a cache.
+# On every response: no script or style from anywhere but the UI, no page inside another
+# site's frame (where one tricked click would post with the UI's own origin), and nothing kept
+# by a cache.
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'",
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
@@ -55,6 +58,32 @@ def _is_wildcard(host: str) -> bool:
         return ipaddress.ip_address(host).is_unspecified
     except ValueError:
         return False
+
+
+def _same_origin(origin: str | None, host: str) -> bool:
+    """Whether a request's `Origin` names the host and port its `Host` header does, without
+    case. Either may leave the port out, meaning the default of the origin's scheme, `http` or
+    `https`: behind a proxy that adds TLS, `https://name` posts to `Host: name`."""
+    if not origin or origin == "null":
+        return False
+    try:
+        sent, named = urlsplit(origin), urlsplit(f"//{host}")
+        sent_port, named_port = sent.port, named.port
+    except ValueError:
+        return False
+    if sent.scheme not in ("http", "https") or sent.netloc.count("@") or named.netloc.count("@") \
+            or sent.path or sent.query or sent.fragment or named.path or named.query or named.fragment:
+        return False
+    default = 443 if sent.scheme == "https" else 80
+    return bool(sent.hostname) and sent.hostname == named.hostname \
+        and (default if sent_port is None else sent_port) == (default if named_port is None else named_port)
+
+
+def _cookie(header: str, name: str) -> list[str]:
+    """The values of every cookie called `name` in a `Cookie` header. Read by hand, since
+    another site on this host (cookies ignore ports) may set one a strict parser stops at."""
+    pairs = (pair.strip().partition("=") for pair in header.split(";"))
+    return [value.strip() for key, sep, value in pairs if sep and key.strip() == name]
 
 
 def _static() -> Traversable:
@@ -126,13 +155,7 @@ class WebServer:
     def signed_in(self, cookie_header: str) -> bool:
         if self.token is None:
             return True
-        cookie = SimpleCookie()
-        try:
-            cookie.load(cookie_header)
-        except CookieError:
-            return False
-        morsel = cookie.get(COOKIE)
-        return morsel is not None and hmac.compare_digest(morsel.value.encode(), self._session.encode())
+        return any(hmac.compare_digest(value.encode(), self._session.encode()) for value in _cookie(cookie_header, COOKIE))
 
     def is_token(self, given: str) -> bool:
         return self.token is not None and hmac.compare_digest(given.encode(), self.token.encode())
@@ -199,10 +222,16 @@ class _Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "")
         if not web.serves(host):
             return self._page(403, "Swarm", "", error=NOT_SERVED)
+        if method == "POST" and not _same_origin(self.headers.get("Origin"), host):
+            return self._page(403, "Swarm", "", error=NOT_SERVED)
+        # Before the body is read, so a client without the session cannot make the server read one.
+        if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
+                and not (method == "GET" and (path == "/favicon.ico" or path.startswith("/static/"))):
+            if method == "POST" or path == "/poll":
+                return self._page(401, "Sign in", pages.sign_in())
+            return self._redirect("/sign-in")
         body = b""
         if method == "POST":
-            if self.headers.get("Origin") != f"http://{host}":
-                return self._page(403, "Swarm", "", error=NOT_SERVED)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
@@ -212,11 +241,6 @@ class _Handler(BaseHTTPRequestHandler):
             if length > MAX_BODY:
                 return self._page(413, "Swarm", "", error="The form is too large.")
             body = self.rfile.read(length)
-        if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
-                and path != "/favicon.ico" and not path.startswith("/static/"):
-            if method == "POST" or path == "/poll":
-                return self._page(401, "Sign in", pages.sign_in())
-            return self._redirect("/sign-in")
         self._route(method, path, body)
 
     def _route(self, method: str, path: str, body: bytes) -> None:
@@ -394,5 +418,5 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
-        except ConnectionError as e:
+        except (ConnectionError, TimeoutError) as e:  # a timeout: the browser stopped reading
             raise _HangUp from e

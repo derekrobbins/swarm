@@ -13,7 +13,7 @@ Issue #25 asks for an optional web UI that shows items and lets the operator ans
 ## Consequences
 
 - `web` is a required key that only the central `config.yaml` may hold, because a project's repository must not open a listening socket (ADR 0007). An existing central configuration is refused until it adds the key (ADR 0012). The included configuration ships `web: null`.
-- Anyone who reaches the UI acts as the operator. It listens on the loopback address with no login, and refuses any other address unless the configuration names a token. Every request is checked for its `Host`, and every request that changes anything for its origin, because any page the operator's browser visits can otherwise post to a loopback port. Swarm serves plain HTTP only.
+- Anyone who reaches the UI acts as the operator. It listens on the loopback address with no login, and refuses any other address unless the configuration names a token. Every request is checked for its `Host` (a wildcard host, `0.0.0.0` or `::`, accepts any, since the name the browser used cannot be known, and relies on its token), and every request that changes anything for its origin, because any page the operator's browser visits can otherwise post to a loopback port. Swarm serves plain HTTP only.
 - The UI is down whenever the orchestrator is stopped; the command line still works. A project with work under way cannot be removed from the page, because removal needs the orchestrator stopped.
 - A command or view belongs in the `Swarm` facade, so that both interfaces get it. Which items need attention is worked out there, and `swarm status` shows it too.
 - The endpoints the page uses are internal and may change. `swarm status --json` and `swarm history --json` remain the interface for scripts.
