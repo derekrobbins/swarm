@@ -301,3 +301,11 @@ def test_dispatch_agent_is_not_registered_without_subagents(tmp_path):
         [node, str(HERE / "run_extension.mjs"), str(HERE.parent / "swarm-extension.js"), "dispatch_agent", "{}"],
         env={"PATH": "", "SWARM_RESULT_SCHEMA": str(schema)}, capture_output=True, text=True, timeout=30)
     assert ran.returncode == 2 and "no tool named dispatch_agent" in ran.stderr
+
+
+def test_swarm_checks_at_startup_that_the_configured_pi_command_starts():
+    from swarm.modules.loader import load_module
+
+    pi = HERE.parent
+    assert load_module(pi, {}).start_command() == ["pi", "--version"]
+    assert load_module(pi, {"command": ["bash", "/opt/pi/pi"]}).start_command() == ["bash", "/opt/pi/pi", "--version"]

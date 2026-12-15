@@ -8,3 +8,7 @@ settings:
   available:
     type: boolean
     default: true
+  hide:
+    type: list
+    default: []
+    description: Directories a confined program cannot be started from, as a home directory hides.

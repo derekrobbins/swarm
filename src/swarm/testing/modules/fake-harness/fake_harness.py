@@ -18,6 +18,10 @@ class FakeHarness:
         self.agents: list[str] = settings.get("agents") or []  # when set, the only agent names it accepts
         self._cancelled: set[str] = set()
         self._lock = threading.Lock()
+        self._start: list[str] = settings.get("start_command") or []
+
+    def start_command(self) -> list[str]:
+        return list(self._start)
 
     def run(self, request: dict[str, Any]) -> dict[str, Any]:
         ctx = request.get("context") or {}
