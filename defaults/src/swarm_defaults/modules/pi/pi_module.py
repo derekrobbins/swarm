@@ -174,6 +174,10 @@ class Pi:
         self._cancelled: set[str] = set()
         self._lock = threading.Lock()
 
+    def start_command(self) -> list[str]:
+        """Run by Swarm at startup the way it runs a worker, to prove Pi and Node start there."""
+        return [*self.command, "--version"]
+
     def check_options(self, options: dict[str, Any]) -> list[str]:
         """Why a worker could not run as the agent `options` names, if it could not: the agent
         and each subagent it lists must be in the agent file format, and subagents may not

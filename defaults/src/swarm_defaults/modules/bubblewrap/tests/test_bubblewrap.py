@@ -40,3 +40,16 @@ def test_a_read_only_path_under_the_hidden_home_is_shown_again(tmp_path, monkeyp
     hidden, shown = prefix.index("--tmpfs"), prefix.index(str(home / "module"))
     assert prefix[hidden + 1] == str(home)
     assert prefix[shown - 1] == "--ro-bind" and shown > hidden  # mounted after the empty home, so it is there
+
+
+def test_a_program_under_the_hidden_home_is_explained_with_the_folder_to_expose(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".pi" / "agent" / "bin").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    pi = str(home / ".pi" / "agent" / "bin" / "pi")
+    assert _module().hidden(pi) == (
+        f"{pi} is under your home directory, which the sandbox hides from workers: "
+        "add ~/.pi to `expose` in the bubblewrap profile")
+    assert _module(expose=[str(home / ".pi")]).hidden(pi) is None
+    assert _module(expose=["~/.pi"]).hidden(pi) is None
+    assert _module().hidden(str(tmp_path / "usr" / "bin" / "node")) is None

@@ -190,6 +190,14 @@ class ChecksOptions(Protocol):
         ...
 
 
+class ChecksStart(Protocol):
+    """What a Harness module may also supply: a quick command that succeeds only when its
+    program starts, such as `pi --version`. Swarm runs it at startup the way it runs a worker,
+    behind the Sandbox with the workers' environment, and refuses to start if it fails."""
+
+    def start_command(self) -> list[str]: ...
+
+
 # Web Search
 
 
@@ -259,6 +267,14 @@ class Sandbox(Protocol):
         working_copy and writable, can read but not write read_only, and cannot see anything
         else in the operator's home. A read_only path is shown even when it lies in that home:
         Swarm lists the Harness module's own directory there."""
+        ...
+
+
+class ExplainsHidden(Protocol):
+    """What a Sandbox module may also supply, so a refusal can say how to fix it."""
+
+    def hidden(self, path: str) -> str | None:
+        """Why a worker cannot see this path and what setting would show it, or None if it can."""
         ...
 
 

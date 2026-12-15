@@ -9,6 +9,10 @@ settings:
     type: string
     required: true
     description: Directory holding script.json.
+  start_command:
+    type: list
+    default: []
+    description: The command Swarm runs at startup to check the harness starts; none when empty.
   agents:
     type: list
     default: []

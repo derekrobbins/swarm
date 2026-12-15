@@ -81,6 +81,7 @@ class Orchestrator:
             try:
                 project = self.swarm.checked_project(p["id"])
                 project.sandbox()
+                project.check_harness_starts()
                 contexts[p["id"]] = project
             except SwarmError as e:
                 raise SwarmError(f"project {p['name']!r}: {e}") from e

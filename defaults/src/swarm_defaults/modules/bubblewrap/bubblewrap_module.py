@@ -37,6 +37,18 @@ class Bubblewrap:
         args += ["--chdir", working_copy, "--"]
         return args
 
+    def hidden(self, path: str) -> str | None:
+        """Why a worker cannot see path, when it lies under the hidden home and outside every
+        exposed path, with the folder under home to expose; None if a worker can see it."""
+        p, home = Path(path).resolve(), Path(self.home).resolve()
+        if not p.is_relative_to(home) or p == home:
+            return None
+        if any(p.is_relative_to(Path(e).resolve()) for e in self.expose):
+            return None
+        top = p.relative_to(home).parts[0]
+        return (f"{path} is under your home directory, which the sandbox hides from workers: "
+                f"add ~/{top} to `expose` in the bubblewrap profile")
+
 
 def create(settings: dict[str, Any]) -> Bubblewrap:
     return Bubblewrap(settings)
