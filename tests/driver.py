@@ -355,8 +355,13 @@ class Page:
         return set(element.attrs.get("class", "").split()) if element is not None else set()
 
     def form(self, action: str) -> dict[str, str]:
-        """What the form with exactly that action would send as it stands, without its buttons; KeyError if none."""
-        form = next((e for e in self._root.elements() if e.tag == "form" and e.attrs.get("action") == action), None)
+        """What the form with exactly that action would send as it stands, without its buttons; KeyError if none.
+        A form also has the action one of its buttons names with `formaction`."""
+        def sends_to(e: _Element) -> bool:
+            return e.attrs.get("action") == action or any(
+                b.tag == "button" and b.attrs.get("formaction") == action for b in e.elements())
+
+        form = next((e for e in self._root.elements() if e.tag == "form" and sends_to(e)), None)
         if form is None:
             raise KeyError(action)
         fields: dict[str, str] = {}

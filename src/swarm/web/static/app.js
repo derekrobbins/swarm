@@ -2,7 +2,10 @@
 // it adds the new activity lines, updates the attention count in the title and replaces what
 // <main> holds with <main> of a fresh copy of this same page. A replacement that cannot be
 // made yet (the operator is typing, or the fetch failed) is kept as stale and retried each tick.
-// When the page cannot update for a while, #notice says why.
+// When the page cannot update for a while, #notice says why and the app bar's #live says so.
+// It also shows each <time> in the browser's own time zone, keeps the board and its lists
+// where the operator scrolled them through a replacement, and disables a form's buttons once
+// the form is sent.
 (function () {
   "use strict";
   // The sign-in page has nothing to update, and a token being typed must not be lost.
@@ -25,19 +28,70 @@
   function notify() {
     const notice = document.getElementById("notice");
     if (notice === null) return;
-    const text = failures >= 3 || cut ? DOWN : held > 1 ? HELD : "";
+    const down = failures >= 3 || cut;
+    const paused = !down && held > 1;
+    const text = down ? DOWN : paused ? HELD : "";
     notice.textContent = text;
     notice.hidden = text === "";
+    const live = document.getElementById("live");
+    if (live === null) return;
+    live.dataset.state = down ? "down" : paused ? "paused" : "live";
+    live.textContent = down ? "not updating" : paused ? "paused" : "live";
   }
 
+  // The count in the title and in the app bar, which is outside <main> and so never replaced.
   function setCount(attention) {
     const bare = document.title.replace(/^\(\d+\) /, "");
     document.title = attention > 0 ? "(" + attention + ") " + bare : bare;
+    const pill = document.getElementById("attention-count");
+    if (pill === null) return;
+    pill.textContent = attention + (attention === 1 ? " needs you" : " need you");
+    pill.hidden = attention <= 0;
   }
 
   function showNewest() {
     const activity = document.getElementById("activity");
     if (activity !== null) activity.scrollTop = activity.scrollHeight;
+  }
+
+  // Whether the activity shows its newest line, so that new lines should keep it in view.
+  function atNewest() {
+    const activity = document.getElementById("activity");
+    return activity !== null && activity.scrollHeight - activity.scrollTop - activity.clientHeight < 8;
+  }
+
+  // Each <time> in the browser's own time zone: the time alone for today, with the day before
+  // it otherwise, and the whole of it as the tooltip. The page is served with them in UTC.
+  function localTimes(root) {
+    const today = new Date().toDateString();
+    root.querySelectorAll("time[datetime]").forEach(function (t) {
+      const at = new Date(t.getAttribute("datetime"));
+      if (isNaN(at.getTime())) return;
+      const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+      const day = at.toLocaleDateString([], { day: "numeric", month: "short" });
+      t.textContent = at.toDateString() === today ? time : day + " " + time;
+      t.title = at.toLocaleString();
+    });
+  }
+
+  // Where the board and each of its lists are scrolled to, by id, to put back after a replacement.
+  function scrolled(main) {
+    const places = [];
+    main.querySelectorAll("#board, #board .list").forEach(function (e) {
+      const cards = e.id === "board" ? e : e.querySelector(".cards");
+      if (e.id && cards !== null) places.push([e.id, cards.scrollLeft, cards.scrollTop]);
+    });
+    return places;
+  }
+
+  function scrollBack(places) {
+    places.forEach(function (place) {
+      const e = document.getElementById(place[0]);
+      const cards = e === null ? null : e.id === "board" ? e : e.querySelector(".cards");
+      if (cards === null) return;
+      cards.scrollLeft = place[1];
+      cards.scrollTop = place[2];
+    });
   }
 
   function typing(main) {
@@ -118,11 +172,15 @@
     }
     if (typing(main) || hasDraft(main)) return true; // the operator began typing while it loaded
     const keys = openDetails(main);
+    const places = scrolled(main);
+    const follow = atNewest();
     main.replaceChildren(...Array.from(fresh.childNodes).map(function (n) { return document.adoptNode(n); }));
     reopen(main, keys);
+    scrollBack(places);
+    localTimes(main);
     if (fresh.dataset.seq) seq = Number(fresh.dataset.seq);
     stale = false;
-    showNewest();
+    if (follow) showNewest();
     return false;
   }
 
@@ -147,12 +205,13 @@
       stale = true;
       const activity = document.getElementById("activity");
       if (activity !== null) {
+        const follow = atNewest();
         answer.lines.forEach(function (line) {
           const li = document.createElement("li");
           li.textContent = line;
           activity.appendChild(li);
         });
-        showNewest();
+        if (follow) showNewest();
       }
       seq = answer.seq;
     }
@@ -172,6 +231,25 @@
     setTimeout(tick, INTERVAL);
   }
 
+  // A form that was sent is not sent twice: its buttons, those that name it from outside it
+  // included, are disabled once the browser has read what to send. They come back after a
+  // while, and when the page is shown again from the browser's history.
+  function setButtons(form, disabled) {
+    Array.from(form.elements).forEach(function (e) {
+      if (e.tagName === "BUTTON") e.disabled = disabled;
+    });
+  }
+
+  document.addEventListener("submit", function (event) {
+    const form = event.target;
+    setTimeout(function () { setButtons(form, true); }, 0);
+    setTimeout(function () { setButtons(form, false); }, 10000);
+  });
+  window.addEventListener("pageshow", function () {
+    Array.from(document.forms).forEach(function (form) { setButtons(form, false); });
+  });
+
+  localTimes(document);
   showNewest();
   setTimeout(tick, INTERVAL);
 })();
