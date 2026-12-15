@@ -4,6 +4,8 @@
 // made yet (the operator is typing, or the fetch failed) is kept as stale and retried each tick.
 (function () {
   "use strict";
+  // The sign-in page has nothing to update, and a token being typed must not be lost.
+  if (location.pathname === "/sign-in") return;
   const INTERVAL = 2000;
   const first = document.querySelector("main");
   // The newest activity line the page was rendered after; null on a page without one.
@@ -29,7 +31,10 @@
   function hasDraft(main) {
     return Array.from(main.querySelectorAll("textarea, input, select")).some(function (f) {
       if (f.tagName === "SELECT") {
-        return Array.from(f.options).some(function (o) { return o.selected !== o.defaultSelected; });
+        // The default is the options marked selected; a single select with none shows its first.
+        const options = Array.from(f.options);
+        const marked = options.some(function (o) { return o.defaultSelected; });
+        return options.some(function (o, i) { return o.selected !== (marked ? o.defaultSelected : !f.multiple && i === 0); });
       }
       if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
       return f.value !== f.defaultValue;

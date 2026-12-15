@@ -193,3 +193,10 @@ def test_a_page_says_which_activity_line_it_was_rendered_after(h, web):
     assert seq >= 1
     for path in ("/", "/p/app", "/p/app/1"):
         assert f'<main data-seq="{seq}">' in web.get(path).html
+
+
+def test_an_item_with_no_impact_has_an_impact_select_with_nothing_marked(h, web):
+    h.cli("propose", "app", "something")
+    html = web.get("/p/app/1").html
+    select = html[html.index('<select name="impact">'):html.index("</select>")]
+    assert "<option" in select and "selected" not in select
