@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import sys
+from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +14,7 @@ from driver import Driver
 
 PASS = f'"{sys.executable}" -c "pass"'
 PLAIN = "default-src 'self'; frame-ancestors 'none'"
+REAL_EXPORT = Path(__file__).resolve().parents[1] / "src/swarm/web/static"
 
 
 @pytest.fixture
@@ -107,3 +110,46 @@ def test_a_changed_page_is_hashed_again(export):
     cached.script_hashes(page)
     page.write_text("<script>b()</script>")  # same mtime tick is possible, but the size differs
     assert cached.script_hashes(page) != before
+
+
+class _InlineScripts(HTMLParser):
+    """Every inline script in a page, whatever its type, as (type, text); and any inline style,
+    which the policy refuses."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[tuple[str, str]] = []
+        self.styles: list[str] = []
+        self._open: tuple[str, list[str]] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        names = dict(attrs)
+        if tag == "style" or "style" in names:
+            self.styles.append(tag)
+        if tag == "script" and "src" not in names:
+            self._open = ((names.get("type") or "").lower(), [])
+
+    def handle_data(self, data):
+        if self._open is not None:
+            self._open[1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._open is not None:
+            self.found.append((self._open[0], "".join(self._open[1])))
+            self._open = None
+
+
+@pytest.mark.skipif(not (REAL_EXPORT / "index.html").is_file(), reason="the web UI is not built (run npm run build in web/)")
+def test_the_real_export_boots_under_its_policy(h):
+    with h.web(static_root=REAL_EXPORT) as web:
+        r = web.raw("/")
+    assert r.status_code == 200
+    csp = r.headers["content-security-policy"]
+    parser = _InlineScripts()
+    parser.feed(r.text)
+    assert parser.found, "an exported page has inline scripts to boot"
+    for kind, text in parser.found:
+        assert kind in ("", "text/javascript", "module"), f"the server does not hash an inline script of type {kind!r}"
+        digest = "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
+        assert digest in csp
+    assert parser.styles == []

@@ -1,0 +1,21 @@
+// Addresses of the UI's pages and of the API's views. A static export cannot know project
+// names or item numbers, so pages take them in the query string. Every name is encoded with
+// encodeURIComponent, so that a space is %20 and a slash cannot start a new segment.
+
+const q = encodeURIComponent
+
+export function projectHref(name: string, view?: "board", showEmpty?: boolean): string {
+  return `/project?name=${q(name)}` + (view ? `&view=${view}` : "") + (showEmpty ? "&empty=show" : "")
+}
+
+export function itemHref(project: string, n: number): string {
+  return `/item?project=${q(project)}&n=${n}`
+}
+
+export function apiProject(name: string): string {
+  return `/api/p/${q(name)}`
+}
+
+export function apiItem(name: string, n: number): string {
+  return `${apiProject(name)}/${n}`
+}
