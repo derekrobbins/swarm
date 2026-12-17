@@ -318,3 +318,6 @@ class WebClient:
 
     def raw(self, path: str, **headers: str) -> httpx.Response:
         return self._client.get(path, headers=headers)
+
+    def head(self, path: str, **headers: str) -> httpx.Response:
+        return self._client.head(path, headers=headers)

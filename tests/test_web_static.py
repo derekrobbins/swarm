@@ -153,3 +153,15 @@ def test_the_real_export_boots_under_its_policy(h):
         digest = "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
         assert digest in csp
     assert parser.styles == []
+
+
+def test_head_of_a_page_has_the_get_status_and_headers_and_no_body(web):
+    got, head = web.raw("/"), web.head("/")
+    assert head.status_code == 200 and head.content == b""
+    for name in ("content-security-policy", "content-type", "content-length", "x-frame-options", "cache-control"):
+        assert head.headers[name] == got.headers[name]
+
+
+def test_head_of_a_missing_file_is_not_found(web):
+    head = web.head("/nope")
+    assert head.status_code == 404 and head.content == b""

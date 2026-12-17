@@ -182,6 +182,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._handle("GET")
 
+    def do_HEAD(self) -> None:
+        # Next's client router prefetches pages with HEAD: the GET answer, headers only.
+        self._handle("GET")
+
     def do_POST(self) -> None:
         self._handle("POST")
 
@@ -318,6 +322,7 @@ class _Handler(BaseHTTPRequestHandler):
             for name, value in (headers or {}).items():
                 self.send_header(name, value)
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
         except (ConnectionError, TimeoutError) as e:  # a timeout: the browser stopped reading
             raise _HangUp from e

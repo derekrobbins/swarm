@@ -258,3 +258,19 @@ def test_the_server_serves_the_packages_export_by_default(h):
         assert server.export.root == Path(swarm.web.__file__).resolve().parent / "static"
     finally:
         facade.close()
+
+
+@pytest.mark.parametrize("path", ["/api/home", "/api/p/nope"])
+def test_head_of_the_api_has_the_get_status_and_no_body(web, path):
+    head = web.head(path)
+    assert head.status_code == web.raw(path).status_code and head.content == b""
+
+
+@pytest.mark.parametrize("path", ["/", "/api/home"])
+def test_head_for_another_host_is_refused(web, path):
+    assert web.head(path, Host="evil.example:8377").status_code == 403
+
+
+def test_with_a_token_head_of_the_api_needs_the_session(h):
+    with h.web(token="secret") as web:
+        assert web.head("/api/home").status_code == 401 and web.head("/").status_code == 200
