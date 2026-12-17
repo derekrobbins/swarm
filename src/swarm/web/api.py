@@ -1,8 +1,12 @@
 """What the web UI's JSON views carry: payloads over the `Swarm` facade and the activity feed.
 
 No HTTP lives here. Each builder reads the feed before the status, so a payload is at least as
-new as its `seq`, and raises `LookupError` for a project or item that does not exist.
+new as its `seq`, and raises `NotFound` for a project or item that does not exist.
 `run_command` runs the command a `POST` names.
+
+Only this module's own parsing and lookups raise `NotFound` and `BadRequest`, so the server can
+answer 404 and 400 for exactly those: any other exception, such as a `KeyError` or `ValueError`
+from a bug in Swarm, is a 500.
 """
 
 from __future__ import annotations
@@ -15,6 +19,14 @@ from swarm.app import Swarm, removal_notice
 from swarm.errors import SwarmError
 from swarm.items import item_ref
 from swarm.web.feed import Feed
+
+
+class NotFound(Exception):
+    """The address names no command, project or item."""
+
+
+class BadRequest(Exception):
+    """A field of a command's body is missing or of the wrong type."""
 
 
 def attention(projects: list[dict[str, Any]]) -> int:
@@ -39,7 +51,7 @@ def _project(swarm: Swarm, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
         (status,) = swarm.status(name)
         return status, {**status, "machine": swarm.machine(name)}
     except SwarmError as e:
-        raise LookupError(str(e)) from e
+        raise NotFound(str(e)) from e
 
 
 def project(swarm: Swarm, feed: Feed, name: str) -> dict[str, Any]:
@@ -54,11 +66,11 @@ def item(swarm: Swarm, feed: Feed, name: str, number: int) -> dict[str, Any]:
     status, view = _project(swarm, name)
     entry = next((i for i in status["items"] if i["number"] == number), None)
     if entry is None:
-        raise LookupError(f"no item #{number} in {name}")
+        raise NotFound(f"no item #{number} in {name}")
     try:
         history = swarm.history(item_ref(name, number))
     except SwarmError as e:
-        raise LookupError(str(e)) from e
+        raise NotFound(str(e)) from e
     return {"seq": seq, "attention": attention(swarm.status()), "project": view, "entry": entry, "history": history}
 
 
@@ -75,20 +87,20 @@ _ITEM_COMMAND = re.compile(r"/api/p/([^/]+)/([0-9]{1,9})/(retry|impact|command/[
 
 def run_command(swarm: Swarm, path: str, body: dict[str, Any]) -> dict[str, Any]:
     """Run the command a `POST` to `path` names, with its JSON body. Raises `SwarmError` when
-    Swarm refuses it, `LookupError` when the path names no command or no project, and
-    `ValueError` when a field of the body is of the wrong type."""
+    Swarm refuses it, `NotFound` when the path names no command or no project, and
+    `BadRequest` when a field of the body is of the wrong type."""
     if path == "/api/projects":
         name = _text(body, "name").strip()
         swarm.new_project(name)
         return {"ok": True, "name": name}
     m = _PROJECT_COMMAND.fullmatch(path) or _ITEM_COMMAND.fullmatch(path)
     if m is None:
-        raise LookupError(path)
+        raise NotFound(path)
     project = unquote(m[1])
     try:
         swarm.project_row(project)
     except SwarmError as e:
-        raise LookupError(str(e)) from e
+        raise NotFound(str(e)) from e
     if m.re is _PROJECT_COMMAND:
         if m[2] == "remove":
             _remove(swarm, project, body)
@@ -102,7 +114,7 @@ def run_command(swarm: Swarm, path: str, body: dict[str, Any]) -> dict[str, Any]
     elif action == "impact":
         impact = _integer(body, "impact")
         if impact is None:
-            raise ValueError("impact must be a whole number")
+            raise BadRequest("impact must be a whole number")
         swarm.set_impact(ref, impact)
     else:
         return {"ok": True, **_item_command(swarm, unquote(action.removeprefix("command/")), ref, body)}
@@ -123,7 +135,7 @@ def _item_command(swarm: Swarm, command: str, ref: str, body: dict[str, Any]) ->
 def _remove(swarm: Swarm, project: str, body: dict[str, Any]) -> None:
     delete_folder = body.get("delete_folder", False)
     if not isinstance(delete_folder, bool):
-        raise ValueError("delete_folder must be true or false")
+        raise BadRequest("delete_folder must be true or false")
     if _text(body, "confirm") != project:
         raise SwarmError(f"Type {project} to confirm; nothing was removed")
     (status,) = swarm.status(project)
@@ -142,7 +154,7 @@ def _text(body: dict[str, Any], name: str) -> str:
     if value is None:
         return ""
     if not isinstance(value, str):
-        raise ValueError(f"{name} must be text")
+        raise BadRequest(f"{name} must be text")
     return value
 
 
@@ -152,5 +164,5 @@ def _integer(body: dict[str, Any], name: str) -> int | None:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{name} must be a whole number")
+        raise BadRequest(f"{name} must be a whole number")
     return value

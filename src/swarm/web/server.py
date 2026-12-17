@@ -264,7 +264,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.project(web.swarm, web.feed, name) if m[2] is None
                                   else api.item(web.swarm, web.feed, name, int(m[2])))
             self._json(404, {"error": NOTHING})
-        except LookupError:
+        except api.NotFound:
             self._json(404, {"error": NOTHING})
 
     def _command(self, path: str, body: dict[str, Any]) -> None:
@@ -273,9 +273,9 @@ class _Handler(BaseHTTPRequestHandler):
             answer = api.run_command(self._web.swarm, path, body)
         except SwarmError as e:
             return self._json(400, {"error": str(e)})
-        except LookupError:
+        except api.NotFound:
             return self._json(404, {"error": NOTHING})
-        except ValueError as e:
+        except api.BadRequest as e:
             return self._json(400, {"error": str(e)})
         self._json(200, answer)
 

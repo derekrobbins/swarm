@@ -133,6 +133,21 @@ def test_an_error_in_a_view_is_a_json_500_and_the_server_keeps_serving(h, web, m
     assert web.api("/api/home")[0] == 200
 
 
+def test_a_lookup_or_value_error_from_inside_swarm_is_a_500_not_a_404_or_400(h, web, monkeypatch):
+    def lookup(self, project=None):
+        raise KeyError("state")
+
+    def value(*args, **kwargs):
+        raise ValueError("bad state")
+
+    with monkeypatch.context() as m:
+        m.setattr(Swarm, "status", lookup)
+        assert web.api("/api/p/app") == (500, {"error": "'state'"})
+    with monkeypatch.context() as m:
+        m.setattr(Swarm, "command", value)
+        assert web.send("/api/p/app/command/propose", {"text": "x"}) == (500, {"error": "bad state"})
+
+
 # What the views carry, beyond the shape above: each text as it was typed, for the page to show.
 
 def test_the_item_view_carries_its_request_and_its_history_oldest_first(h, web):
