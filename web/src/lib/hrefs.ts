@@ -28,3 +28,15 @@ export function apiCommand(name: string, n: number, command: string): string {
 export function apiRetry(name: string, n: number): string {
   return `${apiItem(name, n)}/retry`
 }
+
+/** Where to go after signing in: `back` when it is a path on this site (one leading slash, no
+ *  backslash, no scheme or host), else home. Anything else could send the operator elsewhere. */
+export function localPath(back: string | null): string {
+  if (!back || !back.startsWith("/") || back.startsWith("//") || back.includes("\\")) return "/"
+  try {
+    const base = "http://swarm.invalid"
+    return new URL(back, base).origin === base ? back : "/"
+  } catch {
+    return "/"
+  }
+}

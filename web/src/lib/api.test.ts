@@ -44,6 +44,17 @@ test("a 401 sends the browser to sign-in with where it was", async () => {
   expect(assign).toHaveBeenCalledWith("/sign-in?back=%2Fproject%3Fname%3Dapp")
 })
 
+test("on the sign-in page a 401 is only an error, not a trip back to sign-in", async () => {
+  for (const pathname of ["/sign-in", "/sign-in/"]) {
+    vi.stubGlobal("location", { ...window.location, pathname, search: "?back=%2F", assign })
+    answer(401, { error: "That is not the token." })
+    const error = await send("/api/sign-in", { token: "wrong" }).catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.message).toBe("That is not the token.")
+  }
+  expect(assign).not.toHaveBeenCalled()
+})
+
 test("a refusal throws ApiError with the server's message", async () => {
   answer(400, { error: "say what the item is" })
   const error = await send("/api/p/app/command/propose", { text: "" }).catch((e) => e)

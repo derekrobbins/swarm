@@ -15,10 +15,15 @@ export class ApiError extends Error {
   }
 }
 
+function onSignIn(): boolean {
+  return /^\/sign-in\/?$/.test(location.pathname)
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { ...init, credentials: "same-origin" })
   const body = await response.json().catch(() => null)
-  if (response.status === 401) {
+  // On the sign-in page a 401 is the answer to a wrong token, said there, not a reason to go to it.
+  if (response.status === 401 && !onSignIn()) {
     // A full load, not a client-side push: the sign-in page starts afresh and goes back after.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     location.assign("/sign-in?back=" + encodeURIComponent(location.pathname + location.search))
