@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.metadata
 import io
 import json
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from urllib.parse import urlsplit
 import yaml
 
 from swarm.app import Swarm
@@ -409,6 +411,19 @@ class WebClient:
 
     def json(self, path: str) -> Any:
         return self._client.get(path).json()
+
+    def sent(self, target: str) -> tuple[int, str]:
+        """The status and body for a request line sent exactly as written, which an HTTP client would tidy."""
+        parts = urlsplit(self.url)
+        connection = http.client.HTTPConnection(parts.hostname or "127.0.0.1", parts.port)
+        try:
+            connection.putrequest("GET", target, skip_host=True)
+            connection.putheader("Host", parts.netloc)
+            connection.endheaders()
+            response = connection.getresponse()
+            return response.status, response.read().decode("utf-8", errors="replace")
+        finally:
+            connection.close()
 
     def raw(self, path: str, **headers: str) -> httpx.Response:
         return self._client.get(path, headers=headers)

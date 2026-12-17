@@ -49,7 +49,7 @@ class _Scripts(HTMLParser):
 class Export:
     def __init__(self, root: Path):
         self.root = root
-        self._hashes: dict[Path, tuple[float, list[str]]] = {}
+        self._hashes: dict[Path, tuple[tuple[int, int], list[str]]] = {}
 
     def is_built(self) -> bool:
         return (self.root / "index.html").is_file()
@@ -75,9 +75,10 @@ class Export:
 
     def script_hashes(self, file: Path) -> list[str]:
         """A CSP source for each inline script in an exported page, as `'sha256-...'`."""
-        mtime = file.stat().st_mtime
+        stat = file.stat()
+        version = (stat.st_mtime_ns, stat.st_size)
         cached = self._hashes.get(file)
-        if cached is not None and cached[0] == mtime:
+        if cached is not None and cached[0] == version:
             return cached[1]
         parser = _Scripts()
         parser.feed(file.read_text(encoding="utf-8"))
@@ -86,5 +87,5 @@ class Export:
             "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
             for text in parser.found
         ]
-        self._hashes[file] = (mtime, hashes)
+        self._hashes[file] = (version, hashes)
         return hashes

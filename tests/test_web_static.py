@@ -65,7 +65,7 @@ def test_an_rsc_payload_is_served_as_text(web):
 
 
 @pytest.mark.parametrize("path", [
-    "/_next/../../server.py", "/_next/%2e%2e/%2e%2e/x", "//etc/passwd", "/nope", "/project.html/x", "/%2e%2e/secret.txt",
+    "/_next/%2e%2e/%2e%2e/x", "/nope", "/project.html/x", "/%2e%2e/secret.txt",
 ])
 def test_paths_outside_the_export_or_absent_are_the_exported_404(web, path):
     r = web.raw(path)
@@ -90,3 +90,20 @@ def test_without_a_build_every_page_says_to_run_install(h, tmp_path):
 def test_the_export_needs_no_session(h, export):
     with h.web(token="s3cret", static_root=export) as web:
         assert web.raw("/").status_code == 200
+
+
+@pytest.mark.parametrize("target", ["/_next/../index.html", "/_next/../../secret.txt", "/_next//x.js", "/./index.html"])
+def test_a_request_line_with_dot_or_empty_segments_is_the_exported_404(web, target):
+    status, body = web.sent(target)
+    assert status == 404 and "<!-- 404 -->" in body
+
+
+def test_a_changed_page_is_hashed_again(export):
+    from swarm.web.static_files import Export
+
+    page = export / "index.html"
+    before = Export(export).script_hashes(page)
+    cached = Export(export)
+    cached.script_hashes(page)
+    page.write_text("<script>b()</script>")  # same mtime tick is possible, but the size differs
+    assert cached.script_hashes(page) != before
