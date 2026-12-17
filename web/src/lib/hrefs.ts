@@ -40,3 +40,12 @@ export function localPath(back: string | null): string {
     return "/"
   }
 }
+
+/** A project's `create` command; the command's name is encoded like a project's. */
+export function apiCreate(name: string, command: string): string {
+  return `${apiProject(name)}/command/${q(command)}`
+}
+
+export function apiRemove(name: string): string {
+  return `${apiProject(name)}/remove`
+}

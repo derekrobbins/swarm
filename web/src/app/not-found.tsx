@@ -1,10 +1,5 @@
-import Link from "next/link"
+import { NothingHere } from "@/components/nothing-here"
 
 export default function NotFound() {
-  return (
-    <main className="p-4">
-      <p>Nothing is at this address.</p>
-      <Link className="text-accent underline" href="/">Home</Link>
-    </main>
-  )
+  return <NothingHere />
 }

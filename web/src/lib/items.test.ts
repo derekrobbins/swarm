@@ -77,3 +77,12 @@ test("needsYou agrees in number", () => {
   expect(needsYou(1)).toBe("1 needs you")
   expect(needsYou(2)).toBe("2 need you")
 })
+
+test("boardColumns falls back to finished when the machine cannot be read", () => {
+  const empty: Machine = { kinds: [], states: [], commands: [] }
+  const done = [1, 2, 3, 4, 5, 6].map((n) => item(n, { state: "done", finished: true }))
+  const columns = boardColumns({ ...project([...done, item(7, { state: "idea" })]), machine: empty }, empty, false)
+  expect(columns.map((c) => [c.state, c.terminal])).toEqual([["idea", false], ["done", true]])
+  expect(columns[1].shown.map((i) => i.number)).toEqual([6, 5, 4, 3, 2])
+  expect(columns[1].hiddenCount).toBe(1)
+})

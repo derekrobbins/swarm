@@ -17,6 +17,11 @@ const KIND_CLASSES = [
   "bg-label-7/12 text-label-7",
 ]
 
+/** The classes of a kind's chip, in its label colour. */
+export function kindClass(kind: string, machine: Machine): string {
+  return KIND_CLASSES[kindColor(kind, machine)]
+}
+
 const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none font-medium whitespace-nowrap"
 
 export function Chip({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -63,7 +68,7 @@ export function ItemChips({ item, machine, className }: { item: Item; machine: M
           under way
         </Chip>
       )}
-      {item.kind !== null && <Chip className={KIND_CLASSES[kindColor(item.kind, machine)]}>{item.kind}</Chip>}
+      {item.kind !== null && <Chip className={kindClass(item.kind, machine)}>{item.kind}</Chip>}
       <Chip className="text-muted-foreground ring-1 ring-border ring-inset">{item.state}</Chip>
       {item.impact !== null && <ImpactMeter impact={item.impact} />}
       {item.marks.map((mark) => (

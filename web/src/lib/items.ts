@@ -44,11 +44,15 @@ export type BoardColumn = {
 }
 
 /** A project's items in one column per state: the machine's order with its terminal states
- *  last, and a state the machine lacks but items are in after the machine's non-terminal ones.
+ *  last, and a state the machine lacks but items are in after the machine's non-terminal ones
+ *  (when the machine has no states at all, because the configuration cannot be read, a state
+ *  whose items are finished counts as terminal).
  *  A state with no items is left out unless `showEmpty`. */
 export function boardColumns(project: ProjectView, machine: Machine, showEmpty: boolean): BoardColumn[] {
   const states = new Map<string, boolean>(machine.states.map((s) => [s.name, s.terminal]))
-  for (const i of project.items) if (!states.has(i.state)) states.set(i.state, false)
+  // A machine that cannot be read has no states: then a state is terminal when its items are finished.
+  const unread = machine.states.length === 0
+  for (const i of project.items) if (!states.has(i.state)) states.set(i.state, unread && i.finished)
   const ordered = [...states].filter(([, terminal]) => !terminal).concat([...states].filter(([, terminal]) => terminal))
   const columns: BoardColumn[] = []
   for (const [state, terminal] of ordered) {
