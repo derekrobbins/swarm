@@ -20,13 +20,19 @@ export type Live = {
   down: boolean
 }
 
-type LiveContext = Live & { title: string; setTitle: (title: string) => void }
+type LiveContext = Live & {
+  /** Counts settled polls, failed or not: a beat for retrying a view that never loaded. */
+  beat: number
+  title: string
+  setTitle: (title: string) => void
+}
 
 const Context = createContext<LiveContext>({
   seq: null,
   lines: [],
   attention: 0,
   down: false,
+  beat: 0,
   title: "Swarm",
   setTitle: () => {},
 })
@@ -34,6 +40,7 @@ const Context = createContext<LiveContext>({
 export function LiveProvider({ children }: { children: ReactNode }) {
   const [live, setLive] = useState<Live>({ seq: null, lines: [], attention: 0, down: false })
   const [title, setTitle] = useState("Swarm")
+  const [beat, setBeat] = useState(0)
 
   useEffect(() => {
     let stopped = false
@@ -55,6 +62,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         if (stopped) return
         setLive((old) => (old.down ? old : { ...old, down: true }))
       }
+      setBeat((b) => b + 1)
       // The next poll is scheduled only now, after this one settled, so polls never overlap.
       timer = setTimeout(tick, POLL_MS)
     }
@@ -66,7 +74,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  return <Context.Provider value={{ ...live, title, setTitle }}>{children}</Context.Provider>
+  return <Context.Provider value={{ ...live, beat, title, setTitle }}>{children}</Context.Provider>
 }
 
 export function useLive(): Live {
@@ -96,9 +104,11 @@ export type View<T> = {
 }
 
 /** A view loaded on mount and again whenever `seq` moves. While a reload is out the old data
- *  stays; when one fails, `data` keeps the last good answer and `error` says why. */
+ *  stays; when one fails, `data` keeps the last good answer and `error` says why. A view that
+ *  has never loaded tries again after every poll, so a failed first load does not wait for
+ *  Swarm to log something (an idle Swarm may never). */
 export function useView<T>(load: () => Promise<T>): View<T> {
-  const { seq } = useLive()
+  const { seq, beat } = useContext(Context)
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const loadRef = useRef(load)
@@ -132,6 +142,15 @@ export function useView<T>(load: () => Promise<T>): View<T> {
   useEffect(() => {
     void reload()
   }, [reload, seq])
+
+  // Read through a ref so that only the beat starts a retry, not the failure itself.
+  const stuck = useRef(false)
+  useEffect(() => {
+    stuck.current = error !== null && data === null
+  })
+  useEffect(() => {
+    if (stuck.current) void reload()
+  }, [reload, beat])
 
   return { data, error, reload }
 }

@@ -83,6 +83,31 @@ test("a view keeps its last data and reports a 404 that arrives after it loaded"
   expect(screen.getByText("data|404")).toBeInTheDocument()
 })
 
+test("a view whose first load failed tries again on the next poll, though seq stays", async () => {
+  const { ApiError } = await import("./api")
+  api.poll.mockResolvedValue({ seq: 1, lines: [], attention: 0 })
+  let fail = true
+  const load = vi.fn(async () => {
+    if (fail) throw new ApiError(0, "Failed to fetch")
+    return "data"
+  })
+  function View() {
+    const { data, error } = useView(load)
+    return <p>{data ?? "loading"}|{error?.message ?? "fine"}</p>
+  }
+  render(<LiveProvider><View /></LiveProvider>)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByText("loading|Failed to fetch")).toBeInTheDocument()
+  fail = false
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  expect(screen.getByText("data|fine")).toBeInTheDocument()
+
+  // Once it has data, an unchanged seq loads nothing more.
+  const calls = load.mock.calls.length
+  await act(() => vi.advanceTimersByTimeAsync(4000))
+  expect(load).toHaveBeenCalledTimes(calls)
+})
+
 test("down while polls fail, up again after one succeeds", async () => {
   let fail = true
   api.poll.mockImplementation(async () => {
