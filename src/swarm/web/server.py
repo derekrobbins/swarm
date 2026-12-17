@@ -151,6 +151,10 @@ class _Server(ThreadingHTTPServer):
     # On Windows this option would let it open a port another program is listening on.
     allow_reuse_address = sys.platform != "win32"
     daemon_threads = True
+    # A browser opening a page asks for its scripts at once over several new connections. The
+    # default queue of 5 is too short for that: on macOS the rest are reset, and the page does
+    # not boot. The system caps it at its own limit.
+    request_queue_size = socket.SOMAXCONN
 
     def __init__(self, web: WebServer, address: tuple[str, int]):
         self.web = web

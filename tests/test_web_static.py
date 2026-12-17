@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -56,6 +59,28 @@ def test_an_html_page_allows_exactly_its_inline_scripts_by_hash(web):
     expected = "'sha256-" + base64.b64encode(hashlib.sha256(b"a()").digest()).decode() + "'"
     assert f"script-src 'self' {expected};" in csp
     assert csp.startswith("default-src 'self'") and "frame-ancestors 'none'" in csp
+
+
+def test_a_burst_of_connections_is_all_served(web):
+    # A browser opening a page asks for its scripts at once, over several new connections;
+    # a short listen queue would refuse some of them with a reset and the page would not boot.
+    host, port = web.url.removeprefix("http://").rsplit(":", 1)
+    start = threading.Barrier(48)
+
+    def fetch(_):
+        start.wait()
+        conn = http.client.HTTPConnection(host, int(port), timeout=10)
+        try:
+            conn.request("GET", "/_next/static/chunks/x.js")
+            return conn.getresponse().status
+        except OSError as e:
+            return type(e).__name__
+        finally:
+            conn.close()
+
+    with ThreadPoolExecutor(48) as pool:
+        got = list(pool.map(fetch, range(48)))
+    assert got == [200] * 48
 
 
 def test_other_files_keep_the_plain_policy(web):
