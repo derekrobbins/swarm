@@ -127,8 +127,9 @@
   }
 }
 
-/* The toaster's colours, which shadcn sets as an inline style. */
-.toaster {
+/* The toaster's colours, which shadcn sets as an inline style. As specific as sonner's own
+   theme rules ([data-sonner-toaster][data-sonner-theme=…]) and later, so these win. */
+.toaster[data-sonner-toaster] {
   --normal-bg: var(--popover);
   --normal-text: var(--popover-foreground);
   --normal-border: var(--border);
