@@ -151,12 +151,21 @@ web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}    # reachable f
 ```
 
 `swarm run` then serves it and prints its address. It shows what needs you first, each
-project as a tree or a board (`?view=board`), and each item's facts and worker runs, and it
-can do everything the command line can. Pages update within seconds.
+project as a tree or a board (`/project?name=<name>`, with `&view=board`), and each item's
+facts and worker runs, and it can do everything the command line can. Pages update within
+seconds. `install.sh` builds the UI first, which needs npm (Node.js 22.19+, as Pi does).
 
 Anyone who reaches it acts as you. A non-loopback host needs a long random token
 (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). It serves plain HTTP: on a
 network that is not yours, put it behind a TLS proxy that passes the `Host` header through.
+
+Developing the web UI:
+
+```sh
+cd web && npm ci && npm run build   # build into src/swarm/web/static/
+npm test                            # from web/
+uv run python tests/web_demo.py     # serve sample data to look at
+```
 
 ## The workflow is configuration
 

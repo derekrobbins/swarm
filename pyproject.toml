@@ -35,6 +35,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/swarm"]
+artifacts = ["src/swarm/web/static/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src/swarm/contracts", "defaults/src/swarm_defaults/modules"]
