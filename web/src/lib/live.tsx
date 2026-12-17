@@ -74,10 +74,14 @@ export function useLive(): Live {
   return { seq, lines, attention, down }
 }
 
-/** The page's own title, which the shell shows after the count of what needs you. */
+/** The page's own title, which the shell shows after the count of what needs you. It goes
+ *  back to "Swarm" when the page unmounts, so the next page never shows a stale one. */
 export function usePageTitle(title: string): void {
   const { setTitle } = useContext(Context)
-  useEffect(() => setTitle(title), [setTitle, title])
+  useEffect(() => {
+    setTitle(title)
+    return () => setTitle("Swarm")
+  }, [setTitle, title])
 }
 
 /** The page title the shell shows, as `usePageTitle` last set it. */

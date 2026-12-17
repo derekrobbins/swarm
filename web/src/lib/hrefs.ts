@@ -19,3 +19,12 @@ export function apiProject(name: string): string {
 export function apiItem(name: string, n: number): string {
   return `${apiProject(name)}/${n}`
 }
+
+/** A `set` or `move` command on an item; the command's name is encoded like a project's. */
+export function apiCommand(name: string, n: number, command: string): string {
+  return `${apiItem(name, n)}/command/${q(command)}`
+}
+
+export function apiRetry(name: string, n: number): string {
+  return `${apiItem(name, n)}/retry`
+}

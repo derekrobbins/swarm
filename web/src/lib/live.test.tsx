@@ -5,7 +5,7 @@ import type { PollData } from "./types"
 const api = vi.hoisted(() => ({ poll: vi.fn<(after: number | null) => Promise<PollData>>() }))
 vi.mock("./api", async (actual) => ({ ...(await actual<typeof import("./api")>()), poll: api.poll }))
 
-import { LiveProvider, useLive, useView } from "./live"
+import { LiveProvider, useLive, usePageTitle, usePageTitleValue, useView } from "./live"
 
 function Probe() {
   const live = useLive()
@@ -111,4 +111,22 @@ test("activity keeps only the newest 200 lines", async () => {
   expect(screen.getByTestId("live")).toHaveTextContent("150|150|line 0|up")
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(screen.getByTestId("live")).toHaveTextContent("300|200|line 100|up")
+})
+
+test("a page's title goes back to Swarm when the page unmounts", () => {
+  api.poll.mockResolvedValue({ seq: 1, lines: [], attention: 0 })
+  function Page() {
+    usePageTitle("Item 7")
+    return null
+  }
+  function Shown() {
+    return <p data-testid="title">{usePageTitleValue()}</p>
+  }
+  function Harness({ page }: { page: boolean }) {
+    return <LiveProvider>{page && <Page />}<Shown /></LiveProvider>
+  }
+  const { rerender } = render(<Harness page />)
+  expect(screen.getByTestId("title")).toHaveTextContent("Item 7")
+  rerender(<Harness page={false} />)
+  expect(screen.getByTestId("title")).toHaveTextContent("Swarm")
 })
