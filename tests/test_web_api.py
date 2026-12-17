@@ -76,6 +76,7 @@ def test_views_still_answer_when_the_projects_configuration_cannot_be_read(h, we
     status, data = web.api("/api/p/app")
     assert status == 200 and "unknown state 'nowhere'" in data["project"]["error"]
     assert data["project"]["machine"] == {"kinds": [], "states": [], "commands": []}
+    assert next(i for i in data["project"]["items"] if i["number"] == q)["state"] == "ask-operator"
     assert web.api(f"/api/p/app/{q}")[0] == 200
 
 
@@ -228,7 +229,7 @@ def test_a_project_name_that_is_refused_says_why(h, web):
 
 def test_a_waiting_question_is_answered_by_option(h, web):
     item, q = h.waiting_question()
-    assert web.send(f"/api/p/app/{q}/command/answer", {"option": 2}) == (200, {"ok": True})
+    assert web.send(f"/api/p/app/{q}/command/answer", {"option": 2}) == (200, {"ok": True, "set": "answer", "item": f"app#{q}"})
     assert h.history(q)["facts"]["answer"] == "json"
 
 
@@ -260,13 +261,15 @@ def test_any_machines_commands_are_offered_and_run(h, web):
     assert web.send("/api/p/app/command/poke", {"text": "second"})[1]["created"] == "app#2"
     h.run()
     assert web.api("/api/p/app/1")[1]["entry"]["awaiting"]["yes_no"]
-    assert web.send("/api/p/app/1/command/decide", {"text": "yes"}) == (200, {"ok": True})
-    assert web.send("/api/p/app/2/command/bin", {}) == (200, {"ok": True})
+    assert web.send("/api/p/app/1/command/decide", {"text": "yes"}) == (200, {"ok": True, "set": "ok", "item": "app#1"})
+    assert web.send("/api/p/app/2/command/bin", {}) == (200, {"ok": True, "moved": ["app#2"], "state": "binned"})
     h.run()
     assert h.item(1)["state"] == "poked" and h.history(1)["facts"]["ok"] is True
     assert h.item(2)["state"] == "binned"
-    status, data = web.send("/api/p/app/2/command/bin", {})      # a finished item does not move
-    assert status == 400 and data["error"]
+    events = h.history(2)["events"]
+    # A finished item does not move: the facade answers that it moved nothing, as on the command line.
+    assert web.send("/api/p/app/2/command/bin", {}) == (200, {"ok": True, "moved": [], "state": "binned"})
+    assert h.item(2)["state"] == "binned" and h.history(2)["events"] == events
 
 
 def test_a_stalled_item_is_retried_and_an_impact_is_overridden(h, web):
@@ -296,7 +299,8 @@ def test_a_field_of_the_wrong_type_is_refused(h, web):
     assert "answer" not in h.history(q)["facts"] and [p["project"] for p in h.status()] == ["app"]
 
 
-@pytest.mark.parametrize("body", [b"{", b"[1]", b'"x"', b"\xff", b""])
+@pytest.mark.parametrize("body", [b"{", b"[1]", b'"x"', b"\xff", b"", b"[" * 200000 + b"]" * 200000],
+                         ids=["open", "list", "string", "not-utf8", "empty", "too-deep"])
 def test_a_body_that_is_not_a_json_object_is_refused(h, web, body):
     r = httpx.post(f"{web.url}/api/p/app/command/propose", content=body,
                    headers={"Origin": web.url, "Content-Type": "application/json"})
@@ -305,7 +309,7 @@ def test_a_body_that_is_not_a_json_object_is_refused(h, web, body):
 
 
 def test_a_command_sent_as_a_form_is_refused(h, web):
-    for content_type in ("application/x-www-form-urlencoded", None):
+    for content_type in ("application/x-www-form-urlencoded", "text/plain", None):
         headers = {"Origin": web.url, **({"Content-Type": content_type} if content_type else {})}
         r = httpx.post(f"{web.url}/api/p/app/command/propose", content=b"text=x", headers=headers)
         assert (r.status_code, r.json()) == (415, {"error": "Send JSON."})

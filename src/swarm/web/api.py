@@ -105,21 +105,19 @@ def run_command(swarm: Swarm, path: str, body: dict[str, Any]) -> dict[str, Any]
             raise ValueError("impact must be a whole number")
         swarm.set_impact(ref, impact)
     else:
-        _item_command(swarm, unquote(action.removeprefix("command/")), ref, body)
+        return {"ok": True, **_item_command(swarm, unquote(action.removeprefix("command/")), ref, body)}
     return {"ok": True}
 
 
-def _item_command(swarm: Swarm, command: str, ref: str, body: dict[str, Any]) -> None:
-    """A `set` or `move` command: the operator's own words if there are any, else the option."""
+def _item_command(swarm: Swarm, command: str, ref: str, body: dict[str, Any]) -> dict[str, Any]:
+    """A `set` or `move` command: the operator's own words if there are any, else the option.
+    What the facade answers, such as the items a `move` moved."""
     text, option = _text(body, "text"), _integer(body, "option")
     if text.strip():
-        result = swarm.command(command, ref, text=text)
-    elif option is not None:
-        result = swarm.command(command, ref, option=option)
-    else:
-        result = swarm.command(command, ref)
-    if result.get("moved") == []:
-        raise SwarmError(f"item {ref} has finished; {command} moved nothing")
+        return swarm.command(command, ref, text=text)
+    if option is not None:
+        return swarm.command(command, ref, option=option)
+    return swarm.command(command, ref)
 
 
 def _remove(swarm: Swarm, project: str, body: dict[str, Any]) -> None:

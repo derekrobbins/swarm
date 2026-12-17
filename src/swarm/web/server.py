@@ -231,7 +231,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(413, {"error": "The request is too large."})
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-        except ValueError:  # also a body that is not UTF-8
+        except (ValueError, RecursionError):  # also a body that is not UTF-8, or nested too deeply
             return self._json(400, {"error": "The request is not valid JSON."})
         if not isinstance(body, dict):
             return self._json(400, {"error": "The request must be a JSON object."})
