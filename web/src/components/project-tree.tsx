@@ -9,6 +9,7 @@ import { ItemChips } from "@/components/item-chips"
 import { ChevronRightIcon } from "@/components/icons"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { itemHref } from "@/lib/hrefs"
+import { shownTitle } from "@/lib/items"
 import type { Item, Machine, ProjectView } from "@/lib/types"
 
 type Ctx = { project: string; machine: Machine; children: Map<number, Item[]> }
@@ -82,7 +83,7 @@ function Row({ item, ctx, seen }: { item: Item; ctx: Ctx; seen: Set<number> }) {
   const below = seen.has(item.number) ? [] : (ctx.children.get(item.number) ?? [])
   const reason = item.stalled ? (item.attention?.text ?? item.stalled_reason) : null
   return (
-    <li aria-label={`#${item.number} ${item.title}`}>
+    <li aria-label={`#${item.number} ${shownTitle(item)}`}>
       <div
         className={cn(
           "flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
@@ -94,7 +95,7 @@ function Row({ item, ctx, seen }: { item: Item; ctx: Ctx; seen: Set<number> }) {
           href={itemHref(ctx.project, item.number)}
           className="min-w-0 flex-1 rounded-sm text-sm font-medium break-words underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          {item.title}
+          {shownTitle(item)}
         </Link>
         <ItemChips item={item} machine={ctx.machine} className="basis-full justify-start pl-12 sm:basis-auto sm:justify-end sm:pl-0" />
         {reason && (

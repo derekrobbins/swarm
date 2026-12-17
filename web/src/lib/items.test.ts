@@ -1,5 +1,5 @@
-import { expect, test } from "vitest"
-import { boardColumns, counts, factLabel, kindColor, needsYou } from "./items"
+import { describe, expect, it, test } from "vitest"
+import { boardColumns, counts, factLabel, kindColor, needsYou, shownTitle } from "./items"
 import type { Item, Machine, ProjectView } from "./types"
 
 function item(number: number, fields: Partial<Item> = {}): Item {
@@ -85,4 +85,31 @@ test("boardColumns falls back to finished when the machine cannot be read", () =
   expect(columns.map((c) => [c.state, c.terminal])).toEqual([["idea", false], ["done", true]])
   expect(columns[1].shown.map((i) => i.number)).toEqual([6, 5, 4, 3, 2])
   expect(columns[1].hiddenCount).toBe(1)
+})
+
+describe("shownTitle", () => {
+  const long = "Which output format should the export command write by default, given that most users pipe it?"
+
+  it("ends a title cut from its request with an ellipsis", () => {
+    expect(shownTitle({ title: long.slice(0, 80), request: long })).toBe(
+      "Which output format should the export command write by default, given that most…",
+    )
+  })
+
+  it("marks a title that is the first line of a longer request", () => {
+    expect(shownTitle({ title: "Rework the export", request: "Rework the export\n\nKeep the columns." })).toBe("Rework the export…")
+  })
+
+  it("leaves a title that is the whole request", () => {
+    expect(shownTitle({ title: "say hello", request: "say hello" })).toBe("say hello")
+  })
+
+  it("leaves a title that is not taken from the request", () => {
+    expect(shownTitle({ title: "Greeting", request: "Add a greeting for new users" })).toBe("Greeting")
+  })
+
+  it("leaves an empty or missing title empty", () => {
+    expect(shownTitle({ title: "", request: "anything" })).toBe("")
+    expect(shownTitle({ title: null, request: "anything" })).toBe("")
+  })
 })

@@ -5,6 +5,7 @@ import Link from "next/link"
 import { cn } from "cn"
 import { Chip } from "@/components/item-chips"
 import { itemHref } from "@/lib/hrefs"
+import { shownTitle } from "@/lib/items"
 import type { Item } from "@/lib/types"
 
 export function RelatedItems({
@@ -34,7 +35,7 @@ export function RelatedItems({
               )}
             >
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">#{n}</span>{" "}
-              <span className="min-w-0 flex-1 break-words">{item?.title ?? ""}</span>{" "}
+              <span className="min-w-0 flex-1 break-words">{item ? shownTitle(item) : ""}</span>{" "}
               {item && (
                 <Chip className="self-center text-muted-foreground ring-1 ring-border ring-inset">{item.state}</Chip>
               )}

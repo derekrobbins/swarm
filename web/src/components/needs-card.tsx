@@ -16,7 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiError, send } from "@/lib/api"
 import { apiCommand, apiRetry, itemHref } from "@/lib/hrefs"
-import { factLabel } from "@/lib/items"
+import { factLabel, shownTitle } from "@/lib/items"
 import type { Item, Json, Machine } from "@/lib/types"
 
 type Props = {
@@ -132,7 +132,7 @@ function Card({ project, item, machine, head, onDone }: Props) {
               </Link>
               <ItemChips item={item} machine={machine} />
             </div>
-            {showTitle && <h3 className="text-base leading-snug font-semibold break-words">{item.title}</h3>}
+            {showTitle && <h3 className="text-base leading-snug font-semibold break-words">{shownTitle(item)}</h3>}
           </header>
         )}
 

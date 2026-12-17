@@ -79,3 +79,11 @@ function crc32(text: string): number {
   for (const byte of new TextEncoder().encode(text)) crc = table[(crc ^ byte) & 0xff] ^ (crc >>> 8)
   return (crc ^ 0xffffffff) >>> 0
 }
+
+/** An item's title as the pages show it. The server's title may be its request cut short (the
+ *  first line, to a length); then it ends with "…", so it reads as cut. */
+export function shownTitle(item: { title: string | null; request: string }): string {
+  const title = item.title ?? ""
+  if (!title || title.length >= item.request.length || !item.request.startsWith(title)) return title
+  return `${title.trimEnd()}…`
+}

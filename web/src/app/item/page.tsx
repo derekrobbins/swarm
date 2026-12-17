@@ -20,6 +20,7 @@ import { RelatedItems } from "@/components/related-items"
 import { Button } from "@/components/ui/button"
 import { getItem, send } from "@/lib/api"
 import { apiCommand, apiItem, itemHref, projectHref } from "@/lib/hrefs"
+import { shownTitle } from "@/lib/items"
 import { usePageTitle, useView } from "@/lib/live"
 import type { Item, ItemData } from "@/lib/types"
 
@@ -48,7 +49,7 @@ function message(e: unknown): string {
 
 function ItemView({ project, n }: { project: string; n: number }) {
   const { data, error, reload } = useView(() => getItem(project, n))
-  usePageTitle(data ? `#${n} ${data.entry.title}` : `#${n}`)
+  usePageTitle(data ? `#${n} ${shownTitle(data.entry)}` : `#${n}`)
 
   // Also when it goes after the page loaded: the item was removed underneath it.
   if (error?.status === 404) return <NothingHere />
@@ -87,13 +88,13 @@ function Loaded({ data, reload }: { data: ItemData; reload: () => Promise<void> 
                 href={itemHref(name, entry.parent_number)}
                 className="min-w-0 truncate rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
               >
-                {`↑ #${entry.parent_number}${parent ? ` ${parent.title}` : ""}`}
+                {`↑ #${entry.parent_number}${parent ? ` ${shownTitle(parent)}` : ""}`}
               </Link>
             </>
           )}
         </nav>
         <h1 className="text-2xl leading-tight font-semibold tracking-tight break-words">
-          <span className="font-normal text-muted-foreground tabular-nums">#{entry.number}</span> {entry.title}
+          <span className="font-normal text-muted-foreground tabular-nums">#{entry.number}</span> {shownTitle(entry)}
         </h1>
         <ItemChips item={entry} machine={machine} />
       </header>

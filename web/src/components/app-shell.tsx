@@ -20,7 +20,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Toaster } from "@/components/ui/sonner"
 import { getHome } from "@/lib/api"
 import { itemHref, projectHref } from "@/lib/hrefs"
-import { needsYou } from "@/lib/items"
+import { needsYou, shownTitle } from "@/lib/items"
 import { LiveProvider, useLive, usePageTitleValue, useView } from "@/lib/live"
 
 /** The layout's frame: the shell and its poll loop on every page but sign-in, which has no
@@ -161,7 +161,7 @@ function NeedsYouList() {
           >
             <span className="flex items-baseline gap-2 text-sm">
               <span className="text-muted-foreground tabular-nums">#{item.number}</span>
-              <span className="truncate font-medium">{item.title || item.request}</span>
+              <span className="truncate font-medium">{shownTitle(item) || item.request}</span>
             </span>
             <span className="truncate text-xs text-muted-foreground">
               {project}
