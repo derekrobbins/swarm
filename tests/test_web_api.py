@@ -54,7 +54,9 @@ def test_the_project_view_carries_its_items_machine_and_removal_notice(h, web):
     project = data["project"]
     assert project["project"] == "app" and {i["number"] for i in project["items"]} >= {item, q}
     assert [s["name"] for s in project["machine"]["states"]] and project["machine"]["kinds"]
-    assert str(h.project_folder()) in data["removal_notice"]
+    assert str(h.project_folder()) in data["removal_notice"] and "keep its folder" in data["removal_notice"]
+    assert str(h.project_folder()) in data["removal_notice_deleting"]
+    assert "delete its folder" in data["removal_notice_deleting"]
 
 
 def test_the_item_view_shows_facts_findings_children_blockers_and_runs(h, web):

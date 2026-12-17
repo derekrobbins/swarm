@@ -73,7 +73,9 @@ export type ProjectData = {
   seq: number
   attention: number
   project: ProjectView
+  /** What removing deletes, as Swarm says it: keeping the folder, and deleting it too. */
   removal_notice: string
+  removal_notice_deleting: string
 }
 
 export type TransitionEvent = {

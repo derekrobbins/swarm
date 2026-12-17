@@ -59,6 +59,7 @@ function data(over: Partial<ProjectView> = {}): ProjectData {
       ...over,
     },
     removal_notice: "This deletes project a.b-c_d, its 3 items and their history, and will keep its folder /work/app.",
+    removal_notice_deleting: "This deletes project a.b-c_d, its 3 items and their history, and will delete its folder /work/app.",
   }
 }
 

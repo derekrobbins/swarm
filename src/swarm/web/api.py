@@ -57,8 +57,10 @@ def _project(swarm: Swarm, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
 def project(swarm: Swarm, feed: Feed, name: str) -> dict[str, Any]:
     seq, _ = feed.since()
     status, view = _project(swarm, name)
+    items, folder = len(status["items"]), status["folder"]
     return {"seq": seq, "attention": attention(swarm.status()), "project": view,
-            "removal_notice": removal_notice(name, len(status["items"]), status["folder"], delete_folder=False)}
+            "removal_notice": removal_notice(name, items, folder, delete_folder=False),
+            "removal_notice_deleting": removal_notice(name, items, folder, delete_folder=True)}
 
 
 def item(swarm: Swarm, feed: Feed, name: str, number: int) -> dict[str, Any]:

@@ -13,12 +13,14 @@ import { ApiError } from "@/lib/api"
 import { RemoveProjectDialog } from "./remove-project-dialog"
 
 const notice = "This deletes project a.b c, its 3 items and their history, and will keep its folder /work/app."
+// Worded unlike `notice` on purpose: the dialog shows what Swarm sent, not an edit of the other.
+const deleting = "This deletes project a.b c, its 3 items, their history and its folder /work/app."
 
 afterEach(() => vi.clearAllMocks())
 
 test("removal needs the name and says what it deletes; a refusal keeps the typed name", async () => {
   const user = userEvent.setup()
-  render(<RemoveProjectDialog name="a.b c" folder="/work/app" notice={notice} />)
+  render(<RemoveProjectDialog name="a.b c" folder="/work/app" notice={notice} deletingNotice={deleting} />)
   await user.click(screen.getByRole("button", { name: "Remove project" }))
 
   const dialog = screen.getByRole("dialog")
@@ -33,7 +35,8 @@ test("removal needs the name and says what it deletes; a refusal keeps the typed
   expect(remove).toBeDisabled()
   await user.type(field, " c")
   await user.click(box)
-  expect(dialog).toHaveTextContent("and will delete its folder /work/app.")
+  expect(dialog).toHaveTextContent(deleting)
+  expect(screen.getByText("/work/app").tagName).toBe("CODE")
   expect(remove).toBeEnabled()
 
   api.send.mockRejectedValueOnce(new ApiError(400, "Workers are on #2. Remove a.b c here once they finish"))

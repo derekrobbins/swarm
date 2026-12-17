@@ -89,7 +89,7 @@ function Project({ name, board, showEmpty }: { name: string; board: boolean; sho
         {board ? <ProjectBoard project={project} showEmpty={showEmpty} /> : <ProjectTree project={project} />}
       </div>
 
-      <Settings project={project} notice={data.removal_notice} onRemoved={() => setLeaving(true)} />
+      <Settings project={project} notice={data.removal_notice} deletingNotice={data.removal_notice_deleting} onRemoved={() => setLeaving(true)} />
     </main>
   )
 }
@@ -131,7 +131,12 @@ function Unreadable({ project }: { project: ProjectView }) {
   )
 }
 
-function Settings({ project, notice, onRemoved }: { project: ProjectView; notice: string; onRemoved: () => void }) {
+function Settings({ project, notice, deletingNotice, onRemoved }: {
+  project: ProjectView
+  notice: string
+  deletingNotice: string
+  onRemoved: () => void
+}) {
   return (
     <Collapsible className="border-t pt-4">
       <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md py-1 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -144,7 +149,13 @@ function Settings({ project, notice, onRemoved }: { project: ProjectView; notice
             <p className="text-sm font-medium">Remove project</p>
             <p className="text-sm text-muted-foreground">Deletes its items and their history from Swarm.</p>
           </div>
-          <RemoveProjectDialog name={project.project} folder={project.folder} notice={notice} onRemoved={onRemoved} />
+          <RemoveProjectDialog
+            name={project.project}
+            folder={project.folder}
+            notice={notice}
+            deletingNotice={deletingNotice}
+            onRemoved={onRemoved}
+          />
         </div>
       </CollapsibleContent>
     </Collapsible>

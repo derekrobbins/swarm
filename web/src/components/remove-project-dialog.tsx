@@ -26,15 +26,13 @@ import { apiRemove } from "@/lib/hrefs"
 type Props = {
   name: string
   folder: string
-  /** What removing deletes, as Swarm says it (it keeps the folder). */
+  /** What removing deletes, as Swarm says it: keeping the folder, and deleting it too. */
   notice: string
+  deletingNotice: string
   /** Called once Swarm removed the project, before going home: the page stops treating its
    *  own absence as not found, so it does not flash that while the navigation lands. */
   onRemoved?: () => void
 }
-
-const KEEP = " will keep its folder "
-const DELETE = " will delete its folder "
 
 export function RemoveProjectDialog(props: Props) {
   return (
@@ -52,7 +50,7 @@ export function RemoveProjectDialog(props: Props) {
   )
 }
 
-function RemoveForm({ name, folder, notice, onRemoved }: Props) {
+function RemoveForm({ name, folder, notice, deletingNotice, onRemoved }: Props) {
   const router = useRouter()
   const ids = useId()
   const [confirm, setConfirm] = useState("")
@@ -75,7 +73,7 @@ function RemoveForm({ name, folder, notice, onRemoved }: Props) {
     }
   }
 
-  const said = deleteFolder && notice.includes(KEEP) ? notice.replace(KEEP, DELETE) : notice
+  const said = deleteFolder ? deletingNotice : notice
   const at = folder ? said.lastIndexOf(folder) : -1
 
   return (
