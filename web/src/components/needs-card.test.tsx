@@ -187,3 +187,51 @@ test("with head, the reference and title show unless the request begins with the
   card(item({ title: "Parser", request: "Choose one." }))
   expect(screen.getByRole("heading", { name: "Parser" })).toBeInTheDocument()
 })
+
+test("the chosen row is marked checked, which its highlight is styled by", async () => {
+  card(item({ awaiting: { command: "answer", yes_no: false, choices: ["toml", "yaml"], shows: {} } }))
+  const radio = screen.getByRole("radio", { name: "yaml" })
+  await userEvent.click(radio)
+  // `has-data-checked:` (shadcn's custom variant) matches [data-state="checked"] in the row.
+  expect(radio).toHaveAttribute("data-state", "checked")
+  expect(radio.closest("label")!.className).toContain("has-data-checked:")
+})
+
+test("the choices are named by the request", () => {
+  card(item({ awaiting: { command: "answer", yes_no: false, choices: ["toml", "yaml"], shows: {} } }))
+  expect(screen.getByRole("radiogroup", { name: "Pick a parser for the config files." })).toBeInTheDocument()
+})
+
+test("words typed while an answer is out are kept when it lands", async () => {
+  let settle: (v: Record<string, unknown>) => void = () => {}
+  api.send.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+  card(item())
+  const box = screen.getByLabelText("Your answer")
+  fireEvent.change(box, { target: { value: "first" } })
+  await userEvent.click(screen.getByRole("button", { name: "answer" }))
+  fireEvent.change(box, { target: { value: "first, and more" } })
+  await act(async () => settle({ ok: true }))
+  expect(box).toHaveValue("first, and more")
+})
+
+test("an answer that lands clears what was sent", async () => {
+  api.send.mockResolvedValue({ ok: true })
+  card(item())
+  const box = screen.getByLabelText("Your answer")
+  fireEvent.change(box, { target: { value: "done" } })
+  await userEvent.click(screen.getByRole("button", { name: "answer" }))
+  expect(box).toHaveValue("")
+})
+
+test("new choices after a refetch forget the chosen position", async () => {
+  api.send.mockResolvedValue({ ok: true })
+  const onDone = vi.fn()
+  const three = item({ awaiting: { command: "answer", yes_no: false, choices: ["a", "b", "c"], shows: {} } })
+  const { rerender } = card(three, onDone)
+  await userEvent.click(screen.getByRole("radio", { name: "c" }))
+  const two = item({ awaiting: { command: "answer", yes_no: false, choices: ["a", "b"], shows: {} } })
+  rerender(<NeedsCard project="a.b-c_d" item={two} machine={machine} head onDone={onDone} />)
+  expect(screen.getAllByRole("radio").every((r) => r.getAttribute("data-state") === "unchecked")).toBe(true)
+  await userEvent.click(screen.getByRole("button", { name: "answer" }))
+  expect(api.send).toHaveBeenLastCalledWith("/api/p/a.b-c_d/7/command/answer", {})
+})

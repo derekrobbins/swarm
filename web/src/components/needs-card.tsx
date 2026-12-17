@@ -63,6 +63,15 @@ function Card({ project, item, machine, head, onDone }: Props) {
   // A shown fact whose value is exactly one of the choices is written on that choice, under
   // its own name, and not listed again. No choice is selected for the operator.
   const choices: Json[] = awaiting && !awaiting.yes_no && Array.isArray(awaiting.choices) ? awaiting.choices : []
+
+  // When a refetch brings different choices, the chosen position may mean another choice or
+  // none: forget it, so an out-of-range option is never sent.
+  const choicesKey = JSON.stringify(choices)
+  const [seenChoices, setSeenChoices] = useState(choicesKey)
+  if (seenChoices !== choicesKey) {
+    setSeenChoices(choicesKey)
+    setOption("")
+  }
   const shows = attention && Object.keys(attention.shows).length ? attention.shows : (awaiting?.shows ?? {})
   const marks = new Map<number, string[]>()
   const listed: Record<string, Json> = {}
@@ -73,13 +82,16 @@ function Card({ project, item, machine, head, onDone }: Props) {
   }
 
   async function perform(path: string, body: object, what: string, clear = false) {
+    const sentText = text
+    const sentOption = option
     setBusy(true)
     setError(null)
     try {
       await send(path, body)
+      // Clear only what was sent: anything typed or chosen while the send was out stays.
       if (clear) {
-        setText("")
-        setOption("")
+        setText((now) => (now === sentText ? "" : now))
+        setOption((now) => (now === sentOption ? "" : now))
       }
       toast.success(`${what} · ${ref}`)
       onDone()
@@ -124,7 +136,7 @@ function Card({ project, item, machine, head, onDone }: Props) {
           </header>
         )}
 
-        {awaiting && <p className="text-[0.95rem] leading-relaxed whitespace-pre-wrap break-words">{item.request}</p>}
+        {awaiting && <p id={`${ids}-request`} className="text-[0.95rem] leading-relaxed whitespace-pre-wrap break-words">{item.request}</p>}
 
         {stalled ? (
           <pre className="rounded-lg bg-danger/6 px-3 py-2.5 font-mono text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap break-words ring-1 ring-danger/15 ring-inset">
@@ -142,7 +154,13 @@ function Card({ project, item, machine, head, onDone }: Props) {
         {awaiting && !awaiting.yes_no && (
           <div className="flex flex-col gap-3">
             {choices.length > 0 && (
-              <RadioGroup value={option} onValueChange={setOption} disabled={busy} className="gap-1.5">
+              <RadioGroup
+                value={option}
+                onValueChange={setOption}
+                disabled={busy}
+                aria-labelledby={`${ids}-request`}
+                className="gap-1.5"
+              >
                 {choices.map((choice, n) => {
                   const id = `${ids}-choice-${n}`
                   return (
@@ -201,7 +219,9 @@ function Card({ project, item, machine, head, onDone }: Props) {
               </div>
             )}
             {(stalled || awaiting) && (
-              <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row sm:items-center">
+              // Reversed on mobile, so the affirmative action (last in order, rightmost on
+              // desktop) comes first in the stack.
+              <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row sm:items-center">
                 {stalled && (
                   <Button
                     type="button"
