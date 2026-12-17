@@ -180,6 +180,26 @@ def test_the_real_export_boots_under_its_policy(h):
     assert parser.styles == []
 
 
+# Code in a dependency that adds a <style> element at run time, which the policy refuses (it
+# allows no inline style). web/scripts/no-inserted-css.cjs takes each out at build time, and
+# globals.css loads the rules as a file instead. Each marker is text only that code has, so a
+# dependency upgrade or a bundler change that brings the injection back fails here.
+STYLE_INJECTIONS = {
+    "sonner's stylesheet": "--toast-icon-margin-start",
+    "react-style-singleton's <style> element (the scroll lock of sheets, menus and dialogs)": "styleSheet.cssText",
+}
+
+
+@pytest.mark.skipif(not (REAL_EXPORT / "index.html").is_file(), reason="the web UI is not built (run npm run build in web/)")
+@pytest.mark.parametrize("what", STYLE_INJECTIONS)
+def test_no_exported_script_adds_a_style_element(what):
+    chunks = sorted((REAL_EXPORT / "_next").rglob("*.js"))
+    assert chunks, "the export has scripts"
+    marker = STYLE_INJECTIONS[what]
+    found = [c.relative_to(REAL_EXPORT).as_posix() for c in chunks if marker in c.read_text(encoding="utf-8")]
+    assert found == [], f"{what} is in {found}"
+
+
 def test_head_of_a_page_has_the_get_status_and_headers_and_no_body(web):
     got, head = web.raw("/"), web.head("/")
     assert head.status_code == 200 and head.content == b""

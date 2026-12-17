@@ -171,3 +171,18 @@
     @apply font-sans;
   }
 }
+
+/* The scroll lock of modal sheets, menus and dialogs. Radix's react-remove-scroll would add
+   these rules as a <style> element, which the content security policy refuses, so the build
+   takes that out (scripts/no-inserted-css.cjs) and they live here, keyed on the attribute it
+   still sets on <body> while an overlay is open. It still blocks wheel and touch scrolling of
+   the page outside the overlay itself. The page keeps its scrollbar's space at all times in
+   place of measuring it, so locking never shifts the layout sideways. */
+html {
+  scrollbar-gutter: stable;
+}
+body[data-scroll-locked] {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  position: relative !important;
+}
