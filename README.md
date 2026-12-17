@@ -150,10 +150,11 @@ web: {host: 127.0.0.1, port: 8377}                                 # this comput
 web: {host: 0.0.0.0, port: 8377, token: {env: SWARM_WEB_TOKEN}}    # reachable from elsewhere
 ```
 
-`swarm run` then serves it and prints its address. It shows what needs you first, each
+`swarm run` then serves it and prints its address. It shows what needs you first (`/`), each
 project as a tree or a board (`/project?name=<name>`, with `&view=board`), and each item's
-facts and worker runs, and it can do everything the command line can. Pages update within
-seconds. `install.sh` builds the UI first, which needs npm (Node.js 22.19+, as Pi does).
+facts and worker runs (`/item?project=<name>&n=<number>`), and it can do everything the
+command line can. Pages update within seconds. The older `/p/<name>` addresses are not
+redirected. `install.sh` builds the UI first, which needs npm (Node.js 22.19+, as Pi does).
 
 Anyone who reaches it acts as you. A non-loopback host needs a long random token
 (`python -c "import secrets; print(secrets.token_urlsafe(32))"`). It serves plain HTTP: on a
