@@ -19,6 +19,7 @@ import secrets
 import socket
 import sys
 import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from importlib.resources.abc import Traversable
@@ -30,13 +31,14 @@ from swarm.errors import SwarmError
 from swarm.items import item_ref
 from swarm.web import pages
 from swarm.web.feed import Feed
+from swarm.web.static_files import CONTENT_TYPES, Export
 
 NOT_SERVED = "This address is not one Swarm serves."
 WRONG_TOKEN = "That is not the token."
 COOKIE = "swarm_web"
 MAX_BODY = 1024 * 1024
 HTML = "text/html; charset=utf-8"
-STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+NOT_BUILT = "The web UI is not built. Run ./install.sh from the Swarm checkout."
 # On every response: no script or style from anywhere but the UI, no page inside another
 # site's frame (where one tricked click would post with the UI's own origin), and nothing kept
 # by a cache.
@@ -115,11 +117,14 @@ def _attention(projects: list[dict[str, Any]]) -> int:
 
 
 class WebServer:
-    def __init__(self, swarm: Swarm, host: str, port: int, token: str | None = None):
+    def __init__(self, swarm: Swarm, host: str, port: int, token: str | None = None,
+                 static_root: Path | None = None):
         self.swarm = swarm
         self.host = host
         self.port = port
         self.token = token
+        # With an export to serve, every page is a file from it; without, the server-rendered pages.
+        self.export = None if static_root is None else Export(static_root)
         # One session per server: signing in again gets the same cookie, and a restart ends it.
         self._session = secrets.token_urlsafe(32)
         self._hosts: frozenset[str] = frozenset()
@@ -192,10 +197,12 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
+    _csp: str | None = None  # this response's own policy, set by _send
+
     def end_headers(self) -> None:
         # Here rather than in _send, so the standard library's own error responses carry them too.
         for name, value in SECURITY_HEADERS.items():
-            self.send_header(name, value)
+            self.send_header(name, self._csp if name == "Content-Security-Policy" and self._csp else value)
         super().end_headers()
 
     def do_GET(self) -> None:
@@ -224,6 +231,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._page(403, "Swarm", "", error=NOT_SERVED)
         if method == "POST" and not _same_origin(self.headers.get("Origin"), host):
             return self._page(403, "Swarm", "", error=NOT_SERVED)
+        if method == "GET" and web.export is not None and not path.startswith("/api/") and path != "/favicon.ico":
+            return self._serve_export(web.export, path)
         # Before the body is read, so a client without the session cannot make the server read one.
         if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
                 and not (method == "GET" and (path == "/favicon.ico" or path.startswith("/static/"))):
@@ -403,7 +412,23 @@ class _Handler(BaseHTTPRequestHandler):
         if name not in files:
             return self._not_found()
         suffix = name[name.rfind("."):] if "." in name else ""
-        self._send(200, files[name].read_bytes(), STATIC_TYPES.get(suffix, "application/octet-stream"))
+        self._send(200, files[name].read_bytes(), CONTENT_TYPES.get(suffix, "application/octet-stream"))
+
+    def _serve_export(self, export: Export, path: str) -> None:
+        """A page or asset of the static export; the export's own 404 page for anything else."""
+        if not export.is_built():
+            page = f"<!doctype html><title>Swarm</title><p>{NOT_BUILT}</p>"
+            return self._send(503, page.encode("utf-8"), HTML)
+        file, status = export.find(path), 200
+        if file is None:
+            file, status = export.find("/404"), 404
+        if file is None:
+            return self._send(404, b"Nothing is at this address.", "text/plain; charset=utf-8")
+        csp = None
+        if file.suffix == ".html":
+            scripts = "".join(f" {h}" for h in export.script_hashes(file))
+            csp = f"default-src 'self'; script-src 'self'{scripts}; frame-ancestors 'none'"
+        self._send(status, file.read_bytes(), CONTENT_TYPES.get(file.suffix, "application/octet-stream"), csp=csp)
 
     def _not_found(self) -> None:
         self._page(404, "Swarm", "", error="Nothing is at this address.")
@@ -419,7 +444,9 @@ class _Handler(BaseHTTPRequestHandler):
             headers["Set-Cookie"] = cookie
         self._send(303, b"", None, headers)
 
-    def _send(self, status: int, data: bytes, content_type: str | None, headers: dict[str, str] | None = None) -> None:
+    def _send(self, status: int, data: bytes, content_type: str | None, headers: dict[str, str] | None = None,
+              csp: str | None = None) -> None:
+        self._csp = csp
         try:
             self.send_response(status)
             if content_type is not None:

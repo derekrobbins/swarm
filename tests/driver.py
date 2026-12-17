@@ -254,11 +254,11 @@ class Driver:
     # The web UI, as the operator's browser would use it
 
     @contextmanager
-    def web(self, token: str | None = None, host: str = "127.0.0.1") -> Iterator[WebClient]:
+    def web(self, token: str | None = None, host: str = "127.0.0.1", static_root: Path | None = None) -> Iterator[WebClient]:
         """A web UI on the loopback address, or on `host`, over a Swarm of its own. The client
         reaches a wildcard host through the loopback address."""
         swarm = Swarm()
-        server = WebServer(swarm, host, 0, token)
+        server = WebServer(swarm, host, 0, token, static_root)
         try:
             server.start()
             url = f"http://127.0.0.1:{server.port}" if host == "0.0.0.0" else server.url
@@ -409,6 +409,9 @@ class WebClient:
 
     def json(self, path: str) -> Any:
         return self._client.get(path).json()
+
+    def raw(self, path: str, **headers: str) -> httpx.Response:
+        return self._client.get(path, headers=headers)
 
     def _page(self, response: httpx.Response) -> Page:
         for r in [*response.history, response]:
