@@ -66,8 +66,9 @@
   --card-foreground: oklch(0.141 0.005 285.823);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);                /* zinc-900 */
-  --primary-foreground: oklch(0.985 0 0);              /* zinc-50 */
+  /* Primary actions take the accent. White on indigo-600 is 6.4:1; at hover (90%) 5.4:1. */
+  --primary: oklch(0.511 0.262 276.966);               /* indigo-600 */
+  --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.967 0.001 286.375);             /* zinc-100 */
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.967 0.001 286.375);                 /* zinc-100 */
@@ -100,8 +101,9 @@
     --card-foreground: oklch(0.985 0 0);
     --popover: oklch(0.21 0.006 285.885);
     --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.92 0.004 286.32);               /* zinc-200 */
-    --primary-foreground: oklch(0.21 0.006 285.885);
+    /* White on indigo-500 is 4.6:1; at hover (90% over zinc-950) 5.4:1. */
+    --primary: oklch(0.585 0.233 277.117);             /* indigo-500 */
+    --primary-foreground: oklch(1 0 0);
     --secondary: oklch(0.274 0.006 286.033);           /* zinc-800 */
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.274 0.006 286.033);               /* zinc-800 */
@@ -134,6 +136,28 @@
   --normal-text: var(--popover-foreground);
   --normal-border: var(--border);
   --border-radius: var(--radius);
+}
+
+/* A sideways scroller whose right edge fades while more is to the right. The fade follows the
+   scroll position (a scroll-driven animation); with nothing to scroll, the timeline is inactive
+   and the fade stays at its initial 0. Where scroll timelines are unsupported, no fade. */
+@property --scroll-fade-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-x {
+  0%, 90% { --scroll-fade-x: 3rem; }
+  100% { --scroll-fade-x: 0px; }
+}
+
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--scroll-fade-x)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+  }
 }
 
 @layer base {

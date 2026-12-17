@@ -6,7 +6,7 @@
 import Link from "next/link"
 import { Chip, ImpactMeter, kindClass } from "@/components/item-chips"
 import { itemHref, projectHref } from "@/lib/hrefs"
-import { boardColumns } from "@/lib/items"
+import { boardColumns, shownTitle } from "@/lib/items"
 import type { Item, Machine, ProjectView } from "@/lib/types"
 
 export function ProjectBoard({ project, showEmpty }: { project: ProjectView; showEmpty: boolean }) {
@@ -14,7 +14,7 @@ export function ProjectBoard({ project, showEmpty }: { project: ProjectView; sho
   const columns = boardColumns(project, project.machine, showEmpty)
   return (
     // Its own sideways scroll, snapping by column on small screens; the page never scrolls sideways.
-    <div className="-mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:scroll-px-6 sm:px-6 md:snap-none">
+    <div className="scroll-fade-x -mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:scroll-px-6 sm:px-6 md:snap-none">
       <div className="flex w-max items-start gap-3">
         {columns.map((c) => (
           <section
@@ -79,7 +79,7 @@ function Card({ item, project, machine }: { item: Item; project: string; machine
         // Stretched over the card, so the whole card opens the item.
         className="rounded-sm text-sm leading-snug font-medium break-words outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        {item.title}
+        {shownTitle(item)}
       </Link>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <span className="tabular-nums">#{item.number}</span>

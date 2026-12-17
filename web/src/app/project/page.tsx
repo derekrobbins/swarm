@@ -108,7 +108,7 @@ function ViewSwitch({ name, board }: { name: string; board: boolean }) {
           aria-current={v.current ? "page" : undefined}
           className={cn(
             "inline-flex h-7 items-center rounded-md px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-            v.current ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+            v.current ? "bg-background text-accent shadow-xs" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {v.label}
