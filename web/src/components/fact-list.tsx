@@ -31,7 +31,7 @@ export function FactList({
   return (
     <dl className={cn("grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[minmax(7rem,max-content)_minmax(0,1fr)]", className)}>
       {names.map((name) => (
-        <div key={name} className="grid gap-0.5 sm:col-span-2 sm:grid-cols-subgrid">
+        <div key={name} className="grid gap-y-0.5 sm:col-span-2 sm:grid-cols-subgrid">
           <dt title={name} className="text-xs font-medium text-muted-foreground sm:pt-0.5">
             {factLabel(name)}
           </dt>
