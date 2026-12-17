@@ -1,0 +1,188 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* Sonner also injects these rules as a <style> element at run time, which the content
+   security policy refuses; loading them as a file makes the toasts independent of that. */
+@import "sonner/dist/styles.css";
+
+/* Dark follows the system: there is no toggle. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+/* Design tokens. Zinc neutrals; one accent, indigo; amber only for Attention ("needs you");
+   red only for stalled and danger; eight label colours for kinds. Each is set for light in
+   :root and for dark under prefers-color-scheme below. */
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-destructive: var(--danger);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-label-0: var(--label-0);
+  --color-label-1: var(--label-1);
+  --color-label-2: var(--label-2);
+  --color-label-3: var(--label-3);
+  --color-label-4: var(--label-4);
+  --color-label-5: var(--label-5);
+  --color-label-6: var(--label-6);
+  --color-label-7: var(--label-7);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  color-scheme: light dark;
+  --radius: 0.625rem;
+
+  --background: oklch(1 0 0);                          /* white */
+  --foreground: oklch(0.141 0.005 285.823);            /* zinc-950 */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  /* Primary actions take the accent. White on indigo-600 is 6.4:1; at hover (90%) 5.4:1. */
+  --primary: oklch(0.511 0.262 276.966);               /* indigo-600 */
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.967 0.001 286.375);             /* zinc-100 */
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);                 /* zinc-100 */
+  --muted-foreground: oklch(0.552 0.016 285.938);      /* zinc-500 */
+  --accent: oklch(0.511 0.262 276.966);                /* indigo-600 */
+  --accent-foreground: oklch(1 0 0);
+  --attention: oklch(0.666 0.179 58.318);              /* amber-600 */
+  --attention-foreground: oklch(1 0 0);
+  --danger: oklch(0.577 0.245 27.325);                 /* red-600 */
+  --danger-foreground: oklch(1 0 0);
+  --border: oklch(0.92 0.004 286.32);                  /* zinc-200 */
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.511 0.262 276.966);                  /* indigo-600 */
+
+  --label-0: oklch(0.588 0.158 241.966);               /* sky-600 */
+  --label-1: oklch(0.596 0.145 163.225);               /* emerald-600 */
+  --label-2: oklch(0.541 0.281 293.009);               /* violet-600 */
+  --label-3: oklch(0.592 0.249 0.584);                 /* pink-600 */
+  --label-4: oklch(0.6 0.118 184.704);                 /* teal-600 */
+  --label-5: oklch(0.648 0.2 131.684);                 /* lime-600 */
+  --label-6: oklch(0.591 0.293 322.896);               /* fuchsia-600 */
+  --label-7: oklch(0.546 0.245 262.881);               /* blue-600 */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.141 0.005 285.823);          /* zinc-950 */
+    --foreground: oklch(0.985 0 0);                    /* zinc-50 */
+    --card: oklch(0.21 0.006 285.885);                 /* zinc-900 */
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.21 0.006 285.885);
+    --popover-foreground: oklch(0.985 0 0);
+    /* White on indigo-500 is 4.6:1; at hover (90% over zinc-950) 5.4:1. */
+    --primary: oklch(0.585 0.233 277.117);             /* indigo-500 */
+    --primary-foreground: oklch(1 0 0);
+    --secondary: oklch(0.274 0.006 286.033);           /* zinc-800 */
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.274 0.006 286.033);               /* zinc-800 */
+    --muted-foreground: oklch(0.705 0.015 286.067);    /* zinc-400 */
+    --accent: oklch(0.673 0.182 276.935);              /* indigo-400 */
+    --accent-foreground: oklch(0.141 0.005 285.823);
+    --attention: oklch(0.828 0.189 84.429);            /* amber-400 */
+    --attention-foreground: oklch(0.141 0.005 285.823);
+    --danger: oklch(0.704 0.191 22.216);               /* red-400 */
+    --danger-foreground: oklch(0.141 0.005 285.823);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.673 0.182 276.935);                /* indigo-400 */
+
+    --label-0: oklch(0.746 0.16 232.661);              /* sky-400 */
+    --label-1: oklch(0.765 0.177 163.223);             /* emerald-400 */
+    --label-2: oklch(0.702 0.183 293.541);             /* violet-400 */
+    --label-3: oklch(0.718 0.202 349.761);             /* pink-400 */
+    --label-4: oklch(0.777 0.152 181.912);             /* teal-400 */
+    --label-5: oklch(0.841 0.238 128.85);              /* lime-400 */
+    --label-6: oklch(0.74 0.238 322.16);               /* fuchsia-400 */
+    --label-7: oklch(0.707 0.165 254.624);             /* blue-400 */
+  }
+}
+
+/* The toaster's colours, which shadcn sets as an inline style. As specific as sonner's own
+   theme rules ([data-sonner-toaster][data-sonner-theme=…]) and later, so these win. */
+.toaster[data-sonner-toaster] {
+  --normal-bg: var(--popover);
+  --normal-text: var(--popover-foreground);
+  --normal-border: var(--border);
+  --border-radius: var(--radius);
+}
+
+/* A sideways scroller whose right edge fades while more is to the right. The fade follows the
+   scroll position (a scroll-driven animation); with nothing to scroll, the timeline is inactive
+   and the fade stays at its initial 0. Where scroll timelines are unsupported, no fade. */
+@property --scroll-fade-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-x {
+  0%, 90% { --scroll-fade-x: 3rem; }
+  100% { --scroll-fade-x: 0px; }
+}
+
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--scroll-fade-x)), transparent);
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* The scroll lock of modal sheets, menus and dialogs. Radix's react-remove-scroll would add
+   these rules as a <style> element, which the content security policy refuses, so the build
+   takes that out (scripts/no-inserted-css.cjs) and they live here, keyed on the attribute it
+   still sets on <body> while an overlay is open. It still blocks wheel and touch scrolling of
+   the page outside the overlay itself. The page keeps its scrollbar's space at all times in
+   place of measuring it, so locking never shifts the layout sideways. */
+html {
+  scrollbar-gutter: stable;
+}
+body[data-scroll-locked] {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  position: relative !important;
+}

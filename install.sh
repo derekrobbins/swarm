@@ -13,6 +13,19 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 1
 fi
 
+if ! command -v npm >/dev/null 2>&1; then
+    echo "install.sh: npm is required to build the web UI; install Node.js 22.19+" >&2
+    exit 1
+fi
+
+if ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 19) ? 0 : 1)' 2>/dev/null; then
+    echo "install.sh: Node.js 22.19+ is required to build the web UI; found $(node --version 2>/dev/null || echo 'no node')" >&2
+    exit 1
+fi
+
+# The web UI is a static export that the wheel ships, so it is built before the install.
+(cd web && npm ci && npm run build)
+
 uv tool install --reinstall ./defaults
 
 echo
