@@ -89,19 +89,36 @@ test("boardColumns falls back to finished when the machine cannot be read", () =
 
 describe("shownTitle", () => {
   const long = "Which output format should the export command write by default, given that most users pipe it?"
+  const eighty = long.slice(0, 80)
 
-  it("ends a title cut from its request with an ellipsis", () => {
-    expect(shownTitle({ title: long.slice(0, 80), request: long })).toBe(
+  it("ends a title the server cut at 80 characters from a longer first line with an ellipsis", () => {
+    expect(shownTitle({ title: eighty, request: long })).toBe(
+      "Which output format should the export command write by default, given that most…",
+    )
+    expect(shownTitle({ title: eighty, request: `${long}\n\nMore detail.` })).toBe(
       "Which output format should the export command write by default, given that most…",
     )
   })
 
-  it("marks a title that is the first line of a longer request", () => {
-    expect(shownTitle({ title: "Rework the export", request: "Rework the export\n\nKeep the columns." })).toBe("Rework the export…")
+  it("counts characters as the server does, by code point", () => {
+    const wide = "😀".repeat(80)
+    expect(shownTitle({ title: wide, request: `${wide}😀` })).toBe(`${wide}…`)
   })
 
-  it("leaves a title that is the whole request", () => {
-    expect(shownTitle({ title: "say hello", request: "say hello" })).toBe("say hello")
+  it("leaves an 80-character title whose request is exactly that", () => {
+    expect(shownTitle({ title: eighty, request: eighty })).toBe(eighty)
+  })
+
+  it("leaves an 80-character title whose request continues only on later lines", () => {
+    expect(shownTitle({ title: eighty, request: `${eighty}\nKeep the columns.` })).toBe(eighty)
+  })
+
+  it("leaves a title that is the short first line of a longer request", () => {
+    expect(shownTitle({ title: "Rework the export", request: "Rework the export\n\nKeep the columns." })).toBe("Rework the export")
+  })
+
+  it("leaves a real title that happens to begin the request", () => {
+    expect(shownTitle({ title: "Add a greeting", request: "Add a greeting for new users" })).toBe("Add a greeting")
   })
 
   it("leaves a title that is not taken from the request", () => {

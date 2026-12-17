@@ -80,10 +80,17 @@ function crc32(text: string): number {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-/** An item's title as the pages show it. The server's title may be its request cut short (the
- *  first line, to a length); then it ends with "…", so it reads as cut. */
+/** How many characters of the request's first line the server takes as a title it lacks. */
+export const TITLE_WIDTH = 80
+
+/** An item's title as the pages show it. The server's title is the item's own title or its
+ *  request's first line, either cut to `TITLE_WIDTH` code points (`items.item_label`). It was cut
+ *  only when it is exactly that long and the request's first line is longer and begins with it;
+ *  then it ends with "…", so it reads as cut. */
 export function shownTitle(item: { title: string | null; request: string }): string {
   const title = item.title ?? ""
-  if (!title || title.length >= item.request.length || !item.request.startsWith(title)) return title
-  return `${title.trimEnd()}…`
+  // Python's str.splitlines boundaries.
+  const firstLine = item.request.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)[0]
+  const cut = [...title].length === TITLE_WIDTH && [...firstLine].length > TITLE_WIDTH && firstLine.startsWith(title)
+  return cut ? `${title.trimEnd()}…` : title
 }
