@@ -64,6 +64,8 @@ def test_an_html_page_allows_exactly_its_inline_scripts_by_hash(web):
 def test_a_burst_of_connections_is_all_served(web):
     # A browser opening a page asks for its scripts at once, over several new connections;
     # a short listen queue would refuse some of them with a reset and the page would not boot.
+    # This reproduces the reset on macOS; on Linux a full accept queue drops the SYN and the
+    # client retries, so there it passes, only more slowly.
     host, port = web.url.removeprefix("http://").rsplit(":", 1)
     start = threading.Barrier(48)
 
