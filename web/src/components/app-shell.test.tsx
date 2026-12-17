@@ -86,3 +86,25 @@ test("the attention sheet links each item that needs you", async () => {
   expect(link).toHaveAttribute("href", "/item?project=a%20b&n=3")
   expect(screen.getAllByRole("link", { name: /Pick a name/ })).toHaveLength(1)
 })
+
+test("clicking an item in the attention sheet closes the sheet", async () => {
+  api.poll.mockResolvedValue({ seq: 1, lines: [], attention: 1 })
+  const item = { number: 3, title: "Pick a name", request: "", attention: { why: "command", text: "Which one?", shows: {} } }
+  api.getHome.mockResolvedValue({
+    seq: 1, lines: [], attention: 1,
+    projects: [{ project: "a", folder: "", error: null, machine: { kinds: [], states: [], commands: [] }, items: [item] }],
+  } as unknown as HomeData)
+  shell()
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  fireEvent.click(screen.getByRole("button", { name: "1 needs you" }))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(screen.getByRole("dialog")).toBeInTheDocument()
+  const link = screen.getByRole("link", { name: /Pick a name/ })
+  // jsdom cannot navigate; stop it after React has seen the click.
+  const stay = (e: Event) => e.preventDefault()
+  document.addEventListener("click", stay)
+  fireEvent.click(link)
+  document.removeEventListener("click", stay)
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+})

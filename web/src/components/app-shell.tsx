@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Toaster } from "@/components/ui/sonner"
 import { getHome } from "@/lib/api"
 import { itemHref, projectHref } from "@/lib/hrefs"
@@ -155,19 +155,22 @@ function NeedsYouList() {
     <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
       {items.map(({ project, item }) => (
         <li key={`${project}/${item.number}`}>
-          <Link
-            href={itemHref(project, item.number)}
-            className="flex flex-col gap-0.5 px-4 py-3 outline-none hover:bg-muted focus-visible:bg-muted"
-          >
-            <span className="flex items-baseline gap-2 text-sm">
-              <span className="text-muted-foreground tabular-nums">#{item.number}</span>
-              <span className="truncate font-medium">{shownTitle(item) || item.request}</span>
-            </span>
-            <span className="truncate text-xs text-muted-foreground">
-              {project}
-              {item.attention?.text ? ` · ${item.attention.text}` : ""}
-            </span>
-          </Link>
+          {/* Closes the sheet too: it lives in the layout, so a navigation alone leaves it open. */}
+          <SheetClose asChild>
+            <Link
+              href={itemHref(project, item.number)}
+              className="flex flex-col gap-0.5 px-4 py-3 outline-none hover:bg-muted focus-visible:bg-muted"
+            >
+              <span className="flex items-baseline gap-2 text-sm">
+                <span className="text-muted-foreground tabular-nums">#{item.number}</span>
+                <span className="truncate font-medium">{shownTitle(item) || item.request}</span>
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {project}
+                {item.attention?.text ? ` · ${item.attention.text}` : ""}
+              </span>
+            </Link>
+          </SheetClose>
         </li>
       ))}
     </ul>
