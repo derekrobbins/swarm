@@ -23,6 +23,22 @@ export function ProjectTree({ project }: { project: ProjectView }) {
     if (p === null || p === i.number || !numbers.has(p)) top.push(i)
     else children.set(p, [...(children.get(p) ?? []), i])
   }
+  // A parent cycle with no root above it would hang from nothing: each such group stands at the
+  // top from its lowest number, cut from its own parent, so every item is shown once.
+  const reached = new Set<number>()
+  const reach = (i: Item) => {
+    if (reached.has(i.number)) return
+    reached.add(i.number)
+    for (const c of children.get(i.number) ?? []) reach(c)
+  }
+  top.forEach(reach)
+  for (const i of [...project.items].sort((a, b) => a.number - b.number)) {
+    if (reached.has(i.number)) continue
+    const p = i.parent_number as number
+    children.set(p, (children.get(p) ?? []).filter((c) => c !== i))
+    top.push(i)
+    reach(i)
+  }
   const open = top.filter((i) => !i.finished)
   const finished = top.filter((i) => i.finished)
   const ctx: Ctx = { project: project.project, machine: project.machine, children }

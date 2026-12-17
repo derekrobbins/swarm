@@ -5,7 +5,7 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { Suspense } from "react"
+import { Suspense, useState } from "react"
 import { cn } from "cn"
 import { CommandError } from "@/components/command-error"
 import { Composer } from "@/components/composer"
@@ -41,9 +41,11 @@ function FromQuery() {
 function Project({ name, board, showEmpty }: { name: string; board: boolean; showEmpty: boolean }) {
   usePageTitle(name)
   const { data, error, reload } = useView(() => getProject(name))
+  // Set once this page removed the project: it keeps showing what it had until it is home.
+  const [leaving, setLeaving] = useState(false)
 
   // Also when it goes after the page loaded: the project was removed underneath it.
-  if (error?.status === 404) return <NothingHere />
+  if (error?.status === 404 && !leaving) return <NothingHere />
   if (!data) {
     return (
       <main className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
@@ -87,7 +89,7 @@ function Project({ name, board, showEmpty }: { name: string; board: boolean; sho
         {board ? <ProjectBoard project={project} showEmpty={showEmpty} /> : <ProjectTree project={project} />}
       </div>
 
-      <Settings project={project} notice={data.removal_notice} />
+      <Settings project={project} notice={data.removal_notice} onRemoved={() => setLeaving(true)} />
     </main>
   )
 }
@@ -129,7 +131,7 @@ function Unreadable({ project }: { project: ProjectView }) {
   )
 }
 
-function Settings({ project, notice }: { project: ProjectView; notice: string }) {
+function Settings({ project, notice, onRemoved }: { project: ProjectView; notice: string; onRemoved: () => void }) {
   return (
     <Collapsible className="border-t pt-4">
       <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md py-1 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -142,7 +144,7 @@ function Settings({ project, notice }: { project: ProjectView; notice: string })
             <p className="text-sm font-medium">Remove project</p>
             <p className="text-sm text-muted-foreground">Deletes its items and their history from Swarm.</p>
           </div>
-          <RemoveProjectDialog name={project.project} folder={project.folder} notice={notice} />
+          <RemoveProjectDialog name={project.project} folder={project.folder} notice={notice} onRemoved={onRemoved} />
         </div>
       </CollapsibleContent>
     </Collapsible>

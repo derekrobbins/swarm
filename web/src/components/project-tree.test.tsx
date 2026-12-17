@@ -76,3 +76,19 @@ test("an empty tree says why", () => {
   rerender(<ProjectTree project={project([item(1, { finished: true, state: "done" })])} />)
   expect(screen.getByText("No open items.")).toBeInTheDocument()
 })
+
+test("items whose parents form a cycle are each shown once", () => {
+  render(
+    <ProjectTree
+      project={project([
+        item(1, { title: "One", parent_number: 2 }),
+        item(2, { title: "Two", parent_number: 1 }),
+        item(3, { title: "Three", parent_number: 2 }),
+      ])}
+    />,
+  )
+  const one = screen.getByRole("listitem", { name: "#1 One" })
+  const two = within(one).getByRole("listitem", { name: "#2 Two" })
+  expect(within(two).getByRole("listitem", { name: "#3 Three" })).toBeInTheDocument()
+  for (const name of ["One", "Two", "Three"]) expect(screen.getAllByRole("link", { name })).toHaveLength(1)
+})

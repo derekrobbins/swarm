@@ -28,6 +28,9 @@ type Props = {
   folder: string
   /** What removing deletes, as Swarm says it (it keeps the folder). */
   notice: string
+  /** Called once Swarm removed the project, before going home: the page stops treating its
+   *  own absence as not found, so it does not flash that while the navigation lands. */
+  onRemoved?: () => void
 }
 
 const KEEP = " will keep its folder "
@@ -49,7 +52,7 @@ export function RemoveProjectDialog(props: Props) {
   )
 }
 
-function RemoveForm({ name, folder, notice }: Props) {
+function RemoveForm({ name, folder, notice, onRemoved }: Props) {
   const router = useRouter()
   const ids = useId()
   const [confirm, setConfirm] = useState("")
@@ -63,6 +66,7 @@ function RemoveForm({ name, folder, notice }: Props) {
     setError(null)
     try {
       await send(apiRemove(name), { confirm, delete_folder: deleteFolder })
+      onRemoved?.()
       toast.success(`Removed ${name}`)
       router.push("/")
     } catch (e) {

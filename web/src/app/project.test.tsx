@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import type { Item, Machine, PollData, ProjectData, ProjectView } from "@/lib/types"
 
@@ -142,6 +142,39 @@ test("a project removed while open shows not found with a link home", async () =
     expect(screen.getByText("Nothing is at this address.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
     expect(screen.queryByRole("heading", { level: 1, name: "a.b-c_d" })).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("a project removed from its own page goes home without a flash of not found", async () => {
+  vi.useFakeTimers()
+  try {
+    let seq = 1
+    api.poll.mockImplementation(async () => ({ seq, lines: [], attention: 0 }))
+    nav.query = "name=a.b-c_d"
+    api.getProject.mockResolvedValue(data())
+    render(
+      <LiveProvider>
+        <Project />
+      </LiveProvider>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    fireEvent.click(screen.getByRole("button", { name: "Project settings" }))
+    fireEvent.click(screen.getByRole("button", { name: "Remove project" }))
+    fireEvent.change(screen.getByRole("textbox", { name: "Type a.b-c_d to confirm" }), { target: { value: "a.b-c_d" } })
+    api.send.mockResolvedValueOnce({ ok: true })
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.b-c_d" }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(nav.router.push).toHaveBeenCalledWith("/")
+
+    // The navigation has not landed yet when the next poll finds the project gone.
+    seq = 2
+    api.getProject.mockRejectedValue(new ApiError(404, "Nothing is at this address."))
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(screen.queryByText("Nothing is at this address.")).not.toBeInTheDocument()
+    // The open dialog hides the page from the accessibility tree; it is there all the same.
+    expect(screen.getByRole("heading", { level: 1, name: "a.b-c_d", hidden: true })).toBeInTheDocument()
   } finally {
     vi.useRealTimers()
   }
