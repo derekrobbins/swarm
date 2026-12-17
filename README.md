@@ -163,10 +163,12 @@ network that is not yours, put it behind a TLS proxy that passes the `Host` head
 Developing the web UI:
 
 ```sh
-cd web && npm ci && npm run build   # build into src/swarm/web/static/
-npm test                            # from web/
-uv run python tests/web_demo.py     # serve sample data to look at
+(cd web && npm ci && npm run build)   # build into src/swarm/web/static/
+(cd web && npm test)
+uv run python tests/web_demo.py       # serve sample data to look at
 ```
+
+`npm run dev` cannot reach Swarm's API (a static export has no proxy), so check UI work by rebuilding and running the demo.
 
 ## The workflow is configuration
 
