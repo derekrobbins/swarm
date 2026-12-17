@@ -77,3 +77,18 @@ export function Loader2Icon(props: IconProps) {
 export function MenuIcon(props: IconProps) {
   return <Svg {...props}><path d="M4 6h16M4 12h16M4 18h16" /></Svg>
 }
+
+export function ActivityIcon(props: IconProps) {
+  return <Svg {...props}><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></Svg>
+}
+
+/** Swarm's mark: a small cluster of cells. */
+export function SwarmMark(props: IconProps) {
+  return (
+    <Svg strokeWidth="1.75" {...props}>
+      <path d="M12 2.5 16 4.75v4.5L12 11.5 8 9.25v-4.5Z" />
+      <path d="M7.5 12.5 11.5 14.75v4.5L7.5 21.5 3.5 19.25v-4.5Z" />
+      <path d="M16.5 12.5 20.5 14.75v4.5L16.5 21.5 12.5 19.25v-4.5Z" />
+    </Svg>
+  )
+}
