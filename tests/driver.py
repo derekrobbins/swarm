@@ -412,6 +412,11 @@ class WebClient:
     def json(self, path: str) -> Any:
         return self._client.get(path).json()
 
+    def api(self, path: str) -> tuple[int, Any]:
+        """The status and parsed JSON body of a GET."""
+        response = self._client.get(path)
+        return response.status_code, response.json()
+
     def sent(self, target: str) -> tuple[int, str]:
         """The status and body for a request line sent exactly as written, which an HTTP client would tidy."""
         parts = urlsplit(self.url)

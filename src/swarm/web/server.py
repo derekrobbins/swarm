@@ -29,10 +29,11 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from swarm.app import Swarm
 from swarm.errors import SwarmError
 from swarm.items import item_ref
-from swarm.web import pages
+from swarm.web import api, pages
 from swarm.web.feed import Feed
 from swarm.web.static_files import CONTENT_TYPES, Export
 
+NOTHING = "Nothing is at this address."
 NOT_SERVED = "This address is not one Swarm serves."
 WRONG_TOKEN = "That is not the token."
 COOKIE = "swarm_web"
@@ -109,11 +110,6 @@ def _is_local(target: str) -> bool:
     reads `/\\` as `//`), and nothing that could break a header."""
     return target.startswith("/") and not target.startswith("//") and target.isascii() and target.isprintable() \
         and "\\" not in target
-
-
-def _attention(projects: list[dict[str, Any]]) -> int:
-    """How many things wait for the operator: items needing attention, and unreadable projects."""
-    return sum(1 for p in projects if p["error"]) + sum(1 for p in projects for i in p["items"] if i["attention"])
 
 
 class WebServer:
@@ -231,7 +227,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._page(403, "Swarm", "", error=NOT_SERVED)
         if method == "POST" and not _same_origin(self.headers.get("Origin"), host):
             return self._page(403, "Swarm", "", error=NOT_SERVED)
-        if method == "GET" and web.export is not None and not path.startswith("/api/") and path != "/favicon.ico":
+        if method == "GET" and path.startswith("/api/"):
+            return self._api(path, urlsplit(self.path).query)
+        if method == "GET" and web.export is not None and path != "/favicon.ico":
             return self._serve_export(web.export, path)
         # Before the body is read, so a client without the session cannot make the server read one.
         if not web.signed_in(self.headers.get("Cookie", "")) and path != "/sign-in" \
@@ -282,7 +280,7 @@ class _Handler(BaseHTTPRequestHandler):
         path = parts.path
         seq, lines = self._web.feed.since()  # first, so the page is at least as new as its number
         projects = swarm.status()
-        attention = _attention(projects)
+        attention = api.attention(projects)
         if path == "/":
             machines: dict[str, dict[str, Any]] = {}
             for p in projects:
@@ -321,11 +319,38 @@ class _Handler(BaseHTTPRequestHandler):
                    error=notice if notice is not None else project["error"])
         return True
 
+    def _api(self, path: str, query: str) -> None:
+        """A JSON view. Answers in JSON whatever goes wrong, so the page never reads HTML as data."""
+        web = self._web
+        if not web.signed_in(self.headers.get("Cookie", "")):
+            return self._json(401, {"error": "Sign in first."})
+        try:
+            if path == "/api/home":
+                return self._json(200, api.home(web.swarm, web.feed))
+            if path == "/api/poll":
+                after = parse_qs(query).get("after", [""])[0]
+                return self._json(200, api.poll(web.swarm, web.feed, int(after) if re.fullmatch(r"[0-9]{1,18}", after) else None))
+            m = re.fullmatch(r"/api/p/([^/]+)(?:/([0-9]{1,9}))?", path)
+            if m is not None:
+                name = unquote(m[1])
+                return self._json(200, api.project(web.swarm, web.feed, name) if m[2] is None
+                                  else api.item(web.swarm, web.feed, name, int(m[2])))
+            self._json(404, {"error": NOTHING})
+        except LookupError:
+            self._json(404, {"error": NOTHING})
+        except _HangUp:
+            raise
+        except Exception as e:
+            self._json(500, {"error": str(e)})
+
+    def _json(self, status: int, payload: Any) -> None:
+        self._send(status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8")
+
     def _poll(self, query: str) -> None:
         """What was recorded after the number given, and how much needs the operator."""
         after = parse_qs(query).get("after", [""])[0]
         seq, lines = self._web.feed.since(int(after) if re.fullmatch(r"[0-9]{1,18}", after) else None)
-        answer = {"seq": seq, "lines": lines, "attention": _attention(self._web.swarm.status())}
+        answer = {"seq": seq, "lines": lines, "attention": api.attention(self._web.swarm.status())}
         self._send(200, json.dumps(answer).encode("utf-8"), "application/json")
 
     # Commands: each acts on the project or item its path names, and nothing else.
@@ -431,7 +456,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(status, file.read_bytes(), CONTENT_TYPES.get(file.suffix, "application/octet-stream"), csp=csp)
 
     def _not_found(self) -> None:
-        self._page(404, "Swarm", "", error="Nothing is at this address.")
+        self._page(404, "Swarm", "", error=NOTHING)
 
     def _page(self, status: int, title: str, body: str, attention: int = 0, error: str | None = None,
               seq: int | None = None, crumbs: list[tuple[str, str]] | None = None, page: str = "") -> None:
