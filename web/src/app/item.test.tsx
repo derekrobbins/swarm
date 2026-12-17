@@ -164,7 +164,7 @@ test("an item that needs you shows the card and not the separate request or acti
   expect(screen.queryByRole("region", { name: "Actions" })).not.toBeInTheDocument()
 })
 
-test("an item that is not there, or goes, shows the not-found state", async () => {
+test("an item that is not there shows the not-found state", async () => {
   api.getItem.mockRejectedValue(new (await import("@/lib/api")).ApiError(404, "Nothing is at this address."))
   nav.query = "project=a.b-c_d&n=9"
   render(
@@ -175,4 +175,30 @@ test("an item that is not there, or goes, shows the not-found state", async () =
   await act(async () => {})
   expect(screen.getByText("Nothing is at this address.")).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
+})
+
+test("an item removed while open shows not found with a link home", async () => {
+  vi.useFakeTimers()
+  try {
+    let seq = 1
+    api.poll.mockImplementation(async () => ({ seq, lines: [], attention: 0 }))
+    nav.query = "project=a.b-c_d&n=2"
+    api.getItem.mockResolvedValue(data(item(2, { title: "Export rows" })))
+    render(
+      <LiveProvider>
+        <ItemPage />
+      </LiveProvider>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("#2 Export rows")
+
+    seq = 2
+    api.getItem.mockRejectedValue(new (await import("@/lib/api")).ApiError(404, "Nothing is at this address."))
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(screen.getByText("Nothing is at this address.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })

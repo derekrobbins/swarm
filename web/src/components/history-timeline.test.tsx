@@ -58,3 +58,20 @@ test("a failed run is marked and its log is inside its block", () => {
   )
   expect(within(ok).getByRole("region", { name: "inputs" })).toHaveTextContent("the request")
 })
+
+test("an open run stays open when a newer event arrives", () => {
+  const events: HistoryEvent[] = [
+    run({ detail: "build ran on local" }),
+    run({ at: "2026-12-16T10:10:00+00:00", detail: "check ran on local" }),
+  ]
+  const { rerender } = render(<HistoryTimeline events={events} />)
+  fireEvent.click(screen.getByRole("button", { name: /build ran on local/ }))
+  expect(screen.getByRole("button", { name: /build ran on local/ })).toHaveAttribute("aria-expanded", "true")
+  rerender(
+    <HistoryTimeline
+      events={[...events, { at: "2026-12-16T10:20:00+00:00", type: "transition", from: "idea", to: "building", detail: null }]}
+    />,
+  )
+  expect(screen.getByRole("button", { name: /build ran on local/ })).toHaveAttribute("aria-expanded", "true")
+  expect(screen.getByRole("button", { name: /check ran on local/ })).toHaveAttribute("aria-expanded", "false")
+})

@@ -11,12 +11,13 @@ import type { HistoryEvent, NoteEvent, RunEvent, TransitionEvent } from "@/lib/t
 
 export function HistoryTimeline({ events }: { events: HistoryEvent[] }) {
   if (!events.length) return <p className="text-sm text-muted-foreground">Nothing has happened yet.</p>
-  // The server lists them oldest first.
-  const newest = [...events].reverse()
+  // The server lists them oldest first. Each keeps its place in that order as its key, so a newer
+  // event arriving does not remount the older ones (an open run stays open).
+  const newest = events.map((event, at) => ({ event, at })).reverse()
   return (
     <ol className="flex flex-col">
-      {newest.map((event, k) => (
-        <Entry key={`${event.at}-${k}`} event={event} last={k === newest.length - 1} />
+      {newest.map(({ event, at }, k) => (
+        <Entry key={at} event={event} last={k === newest.length - 1} />
       ))}
     </ol>
   )
@@ -102,7 +103,7 @@ function Run({ event }: { event: RunEvent }) {
         <div className="mt-2 flex min-w-0 flex-col gap-3">
           {blocks.map(([name, text]) => (
             <section key={name} aria-label={name} className="min-w-0">
-              <h4 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{name}</h4>
+              <h3 className="mb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{name}</h3>
               <pre
                 className={cn(
                   "max-h-96 overflow-x-auto overflow-y-auto rounded-md px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre",
